@@ -1,0 +1,49 @@
+"""
+Conversation memory — rolling summary of the dialogue so far.
+
+Long histories blow the token budget; instead we keep a running summary that the
+ContextAssembler injects. LangGraph's checkpointer persists the raw message list;
+this module produces the compressed view used for context assembly.
+"""
+from __future__ import annotations
+
+import structlog
+from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+
+from src.config import cfg, settings
+from src.core.prompt_manager import load_prompt
+
+logger = structlog.get_logger()
+
+
+def _llm() -> ChatAnthropic:
+    return ChatAnthropic(
+        model=cfg.get("llm", {}).get("default_model", "claude-sonnet-4-20250514"),
+        api_key=settings.anthropic_api_key,
+        max_tokens=512,
+    )
+
+
+def summarize_history(
+    messages: list[BaseMessage], previous_summary: str | None = None
+) -> str:
+    """Roll the conversation into a compact summary for context injection."""
+    if not messages:
+        return previous_summary or ""
+
+    transcript = "\n".join(
+        f"{getattr(m, 'type', 'msg')}: {getattr(m, 'content', '')}" for m in messages
+    )
+    system = load_prompt("summarizer_system")
+    prior = f"\n\nExisting summary to extend:\n{previous_summary}" if previous_summary else ""
+
+    response = _llm().invoke(
+        [
+            SystemMessage(content=system),
+            HumanMessage(content=f"Conversation:\n{transcript}{prior}\n\nProduce an updated summary."),
+        ]
+    )
+    summary = str(response.content).strip()
+    logger.info("history_summarized", turns=len(messages), summary_chars=len(summary))
+    return summary

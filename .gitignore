@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.eggs/
+
+# Secrets — NEVER commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# AI/ML data & models
+data/raw/
+data/processed/
+data/embeddings/
+data/memory/
+data/checkpoints.db
+*.pkl
+*.pt
+*.safetensors
+*.gguf
+checkpoints/
+
+# Vector DBs
+.chroma/
+chroma_db/
+qdrant_storage/
+*.index
+
+# Evals output
+evals/results/
+evals/outputs/
+evals/cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Misc
+.DS_Store
+.idea/
+.vscode/
+*.log
+*.tmp
+*.swp

@@ -1,0 +1,40 @@
+# Runtime configuration — tune without touching code.
+# Secrets stay in .env; only non-sensitive settings here.
+
+llm:
+  default_model: claude-sonnet-4-20250514
+  fallback_model: claude-haiku-4-5-20251001
+  max_tokens: 2048
+  temperature: 0.0
+  timeout_seconds: 30
+  max_retries: 3
+
+context:
+  max_input_tokens: 100000
+  target_context_tokens: 8000    # how much context to inject per call
+  reserved_output_tokens: 2048
+
+prompts:
+  version: v1                    # bump to v2, v3 as you iterate
+  hot_reload: false              # set true in dev to reload without restart
+
+embeddings:
+  model: BAAI/bge-small-en-v1.5  # fast, high quality, runs locally (dim=384)
+  dim: 384
+
+ingestion:
+  chunk_size: 512
+  chunk_overlap: 64
+  extract_titles: true
+  extract_questions: false       # set true for better recall, slower ingestion
+
+retrieval:
+  top_k: 5
+  similarity_cutoff: 0.7
+  use_reranker: false            # requires COHERE_API_KEY
+
+graph:
+  max_iterations: 8
+  persist_checkpoints: true
+  checkpoint_db: data/checkpoints.db
+  human_in_the_loop: false       # set true to interrupt_before the executor node
