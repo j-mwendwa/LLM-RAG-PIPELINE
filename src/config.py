@@ -59,6 +59,18 @@ class Settings(BaseSettings):
             logger.warning("no_llm_api_key_set", hint="Set ANTHROPIC_API_KEY in .env")
         return self
 
+    @model_validator(mode="after")
+    def check_production_api_keys(self) -> "Settings":
+        """Refuse to start in production if the insecure default key is still set."""
+        _DEFAULT_KEY = "dev-local-key"  # noqa: N806
+        if self.app_env == "production" and _DEFAULT_KEY in self.allowed_api_keys:
+            raise ValueError(
+                "Refusing to start in production mode with the default "
+                f"'{_DEFAULT_KEY}' API key. "
+                "Set a secure, unique API_KEYS value in your environment."
+            )
+        return self
+
 
 def load_yaml_config(path: str = "configs/config.yaml") -> dict[str, Any]:
     p = Path(path)

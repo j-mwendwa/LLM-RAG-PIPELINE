@@ -25,7 +25,17 @@ from src.core.tracing import setup_langsmith
 
 logger = structlog.get_logger()
 
-limiter = Limiter(key_func=get_remote_address, default_limits=[settings.rate_limit])
+
+def _rate_limit_key(request: Request) -> str:
+    """
+    Use the X-API-Key header as the rate-limit bucket so each authenticated
+    client gets its own independent quota. Falls back to remote IP for
+    unauthenticated endpoints (e.g. /health).
+    """
+    return request.headers.get("x-api-key") or get_remote_address(request)
+
+
+limiter = Limiter(key_func=_rate_limit_key, default_limits=[settings.rate_limit])
 
 
 @asynccontextmanager
