@@ -28,3 +28,7 @@ class ToolError(RagAgentError):
 
 class AuthError(RagAgentError):
     """Raised on authentication / authorization failures."""
+
+
+class GuardrailError(RagAgentError):
+    """Raised when a guardrail rejects an input or output."""

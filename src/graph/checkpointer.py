@@ -34,6 +34,7 @@ def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
         "final_answer": None,
         "iteration": 0,
         "max_iterations": cfg.get("graph", {}).get("max_iterations", 8),
+        "guardrail_triggered": False,
     }
     config = {"configurable": {"thread_id": tid}}
     result = app.invoke(initial_state, config=config)

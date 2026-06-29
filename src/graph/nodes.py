@@ -11,6 +11,8 @@ import structlog
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
+from src.core.exceptions import ToolError
+
 from src.config import cfg, settings
 from src.core.context_assembler import ContextAssembler
 from src.core.token_counter import count_messages_tokens, log_token_budget
@@ -60,7 +62,11 @@ def agent_node(state: AgentState) -> dict:
 def tool_node(state: AgentState) -> dict:
     """Execute every tool call requested in the last AI message."""
     last = state["messages"][-1]
-    assert isinstance(last, AIMessage)
+    if not isinstance(last, AIMessage):
+        raise ToolError(
+            f"tool_node expected the last message to be an AIMessage, "
+            f"got {type(last).__name__}"
+        )
 
     tool_messages: list[ToolMessage] = []
     sources = list(state.get("sources", []))

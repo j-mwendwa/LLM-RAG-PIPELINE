@@ -31,3 +31,7 @@ class AgentState(TypedDict):
     final_answer: str | None
     iteration: int
     max_iterations: int
+
+    # Set True by input_guard_node when the request is blocked, so the router
+    # can short-circuit directly to END without running the agent.
+    guardrail_triggered: bool
