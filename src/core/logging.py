@@ -17,6 +17,8 @@ def setup_logging() -> None:
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso"),
             structlog.processors.StackInfoRenderer(),
+            # Formats exc_info so exceptions appear in both JSON and console logs.
+            structlog.processors.ExceptionRenderer(),
             structlog.dev.ConsoleRenderer()
             if settings.app_env == "development"
             else structlog.processors.JSONRenderer(),

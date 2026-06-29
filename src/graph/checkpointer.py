@@ -34,7 +34,6 @@ def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
         "final_answer": None,
         "iteration": 0,
         "max_iterations": cfg.get("graph", {}).get("max_iterations", 8),
-        "guardrail_triggered": False,
     }
     config = {"configurable": {"thread_id": tid}}
     result = app.invoke(initial_state, config=config)
@@ -43,4 +42,5 @@ def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
         "answer": result.get("final_answer") or "",
         "sources": result.get("sources", []),
         "thread_id": tid,
+        "guardrail_triggered": result.get("guardrail_triggered", False),
     }

@@ -8,6 +8,7 @@ this module produces the compressed view used for context assembly.
 from __future__ import annotations
 
 import structlog
+from functools import lru_cache
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
@@ -17,7 +18,9 @@ from src.core.prompt_manager import load_prompt
 logger = structlog.get_logger()
 
 
+@lru_cache(maxsize=1)
 def _llm() -> ChatAnthropic:
+    """Cached LLM client — created once, reused for all summarisation calls."""
     return ChatAnthropic(
         model=cfg.get("llm", {}).get("default_model", "claude-sonnet-4-20250514"),
         api_key=settings.anthropic_api_key,
@@ -47,3 +50,5 @@ def summarize_history(
     summary = str(response.content).strip()
     logger.info("history_summarized", turns=len(messages), summary_chars=len(summary))
     return summary
+
+ 

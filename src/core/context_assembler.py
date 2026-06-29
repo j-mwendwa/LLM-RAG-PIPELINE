@@ -15,7 +15,7 @@ logger = structlog.get_logger()
 
 
 @dataclass
-class ContextBlock:
+class ContextBlock: #This class represents a block of context with a label, content, and token count.
     label: str
     content: str
     token_count: int = field(init=False)
@@ -25,7 +25,7 @@ class ContextBlock:
 
 
 @dataclass
-class AssembledContext:
+class AssembledContext: #Represents how an assembled class will look like,also includes the system prompt, retrieved documents, entity memory, conversation summary, and user message and calculates the total token count for the context.
     system_prompt: ContextBlock
     retrieved_docs: list[ContextBlock] = field(default_factory=list)
     entity_memory: ContextBlock | None = None
@@ -44,7 +44,7 @@ class AssembledContext:
         return sum(b.token_count for b in blocks)
 
     def log_breakdown(self) -> None:
-        logger.info(
+        logger.info(   #Calculates and logs the token count breakdown for each section of the context, including system prompt, retrieved documents, entity memory, conversation summary, user message, and total tokens.
             "context_breakdown",
             system=self.system_prompt.token_count,
             docs=sum(b.token_count for b in self.retrieved_docs),
@@ -61,7 +61,7 @@ class ContextAssembler:
     Tracks every token, every section.
     """
 
-    def __init__(
+    def __init__(   #Intializes the ContextAssembler with a prompt name, prompt version, and token budget. The prompt name and version are used to load the appropriate system prompt, while the token budget is used to log warnings if the total context exceeds the specified limit.
         self,
         prompt_name: str = "main",
         prompt_version: str = "v1",
@@ -111,8 +111,24 @@ class ContextAssembler:
         log_token_budget("total_context", ctx.total_tokens, self.token_budget)
 
         if ctx.total_tokens > self.token_budget:
+            # Trim lowest-priority (last) retrieved docs until we fit in budget.
+            trimmed = list(ctx.retrieved_docs)
+            original_doc_count = len(trimmed)
+            while trimmed and ctx.total_tokens > self.token_budget:
+                trimmed.pop()
+                ctx = AssembledContext(
+                    system_prompt=ctx.system_prompt,
+                    retrieved_docs=trimmed,
+                    entity_memory=ctx.entity_memory,
+                    conversation_summary=ctx.conversation_summary,
+                    user_message=ctx.user_message,
+                )
             logger.warning(
-                "context_budget_exceeded", total=ctx.total_tokens, budget=self.token_budget
+                "context_trimmed_to_budget",
+                removed_docs=original_doc_count - len(trimmed),
+                remaining_docs=len(trimmed),
+                final_tokens=ctx.total_tokens,
+                budget=self.token_budget,
             )
 
         return ctx

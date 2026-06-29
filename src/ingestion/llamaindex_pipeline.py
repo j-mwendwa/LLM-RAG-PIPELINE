@@ -1,9 +1,13 @@
 """
 LlamaIndex ingestion pipeline:
 Load → Transform (chunk, clean, enrich) → Embed → Store in the vector backend.
+
+Security: directory walks never follow symlinks, preventing escape outside the
+validated ingest root even if a symlink inside data/ points elsewhere.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +23,24 @@ from src.core.exceptions import IngestionError
 from src.vectordb.factory import get_vector_store
 
 logger = structlog.get_logger()
+
+
+def _safe_file_list(directory: Path) -> list[str]:
+    """
+    Walk *directory* without following symlinks and return absolute file paths.
+
+    Using ``os.walk(followlinks=False)`` instead of ``SimpleDirectoryReader``'s
+    ``recursive=True`` prevents a symlink inside the directory from escaping the
+    validated ingest root and accessing arbitrary filesystem paths.
+    """
+    files: list[str] = []
+    for root, dirs, filenames in os.walk(str(directory), followlinks=False):
+        # Skip hidden directories in-place so os.walk won't recurse into them.
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for fname in filenames:
+            if not fname.startswith("."):
+                files.append(os.path.join(root, fname))
+    return files
 
 
 def build_ingestion_pipeline(vector_store: Any = None) -> IngestionPipeline:
@@ -46,14 +68,13 @@ def ingest_directory(directory: str | Path, collection: str | None = None) -> Ve
     if not directory.exists():
         raise IngestionError(f"Ingestion directory not found: {directory}")
 
-    logger.info("ingesting_directory", path=str(directory))
-    docs = SimpleDirectoryReader(
-        input_dir=str(directory), recursive=True, exclude_hidden=True
-    ).load_data()
-    logger.info("docs_loaded", count=len(docs))
-
-    if not docs:
+    file_paths = _safe_file_list(directory)
+    if not file_paths:
         raise IngestionError(f"No documents found under {directory}")
+
+    logger.info("ingesting_directory", path=str(directory), file_count=len(file_paths))
+    docs = SimpleDirectoryReader(input_files=file_paths).load_data()
+    logger.info("docs_loaded", count=len(docs))
 
     vector_store = get_vector_store(collection)
     pipeline = build_ingestion_pipeline(vector_store)

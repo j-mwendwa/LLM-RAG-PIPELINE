@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     app_port: int = 8000
 
+    # Memory encryption
+    # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    memory_encryption_key: str | None = None
+
+    # CORS — comma-separated list of allowed origins.
+    # Use "*" for open APIs, explicit origins for production.
+    cors_origins: str = "http://localhost:3000,http://localhost:8000"
+
     @property
     def allowed_api_keys(self) -> set[str]:
         """Parse the comma-separated API_KEYS env var into a set."""
