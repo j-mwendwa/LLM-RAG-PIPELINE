@@ -1,99 +1,100 @@
-"""
-RAGAS evaluation suite for the RAG agent.
-
-Metrics:
-  - faithfulness:       Is the answer grounded in the retrieved context?
-  - answer_relevancy:   Does the answer address the question?
-  - context_recall:     Did retrieval surface the right documents?
-  - context_precision:  Are the retrieved docs relevant (signal-to-noise)?
-
-The pipeline wrapper drives the LlamaIndex query engine directly so we can capture
-the retrieved contexts RAGAS needs. Run: `make eval` (after `pip install -e .[eval]`).
-"""
 from __future__ import annotations
 
 import argparse
-import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import structlog
 
+from evals.config import EvalConfig
+from evals.runner import run_evals
 from src.core.llamaindex_setup import setup_llamaindex
 from src.core.logging import setup_logging
 
 logger = structlog.get_logger()
-DATASET_PATH = Path("evals/datasets/sample_qa.jsonl")
-RESULTS_DIR = Path("evals/results")
 
 
-def load_dataset() -> list[dict]:
-    return [json.loads(line) for line in DATASET_PATH.read_text().splitlines() if line.strip()]
-
-
-class RagPipeline:
-    """Adapter exposing .query(question) -> {answer, contexts, sources}."""
-
-    def __init__(self) -> None:
-        from src.ingestion.llamaindex_pipeline import load_index
-        from src.retrieval.llamaindex_retriever import build_query_engine
-
-        self._engine = build_query_engine(load_index())
-
-    def query(self, question: str) -> dict:
-        response = self._engine.query(question)
-        contexts = [n.node.get_content() for n in getattr(response, "source_nodes", [])]
-        return {"answer": str(response), "contexts": contexts or [str(response)]}
-
-
-def run_ragas_eval(pipeline: RagPipeline, limit: int | None = None) -> dict:
-    from datasets import Dataset
-    from ragas import evaluate
-    from ragas.metrics import (
-        answer_relevancy,
-        context_precision,
-        context_recall,
-        faithfulness,
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="RAG evaluation suite — RAGAS + custom metrics + DeepEval",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  python evals/run_evals.py                          # default: rag pipeline\n"
+            "  python evals/run_evals.py --pipeline rag agent      # both pipelines\n"
+            "  python evals/run_evals.py --pipeline agent --limit 3\n"
+            "  python evals/run_evals.py --skip-ragas\n"
+        ),
     )
-
-    examples = load_dataset()
-    if limit:
-        examples = examples[:limit]
-
-    rows: dict[str, list] = {
-        "question": [],
-        "answer": [],
-        "contexts": [],
-        "ground_truth": [],
-    }
-    for ex in examples:
-        result = pipeline.query(ex["question"])
-        rows["question"].append(ex["question"])
-        rows["answer"].append(result["answer"])
-        rows["contexts"].append(result["contexts"])
-        rows["ground_truth"].append(ex.get("ground_truth", ""))
-
-    scores = evaluate(
-        Dataset.from_dict(rows),
-        metrics=[faithfulness, answer_relevancy, context_recall, context_precision],
+    parser.add_argument(
+        "--pipeline",
+        nargs="+",
+        default=None,
+        choices=["rag", "agent"],
+        help="Pipeline(s) to evaluate (default: rag)",
     )
-
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    (RESULTS_DIR / "ragas_results.json").write_text(
-        json.dumps(scores.to_pandas().to_dict(orient="records"), indent=2)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Limit number of eval examples (default: all)",
     )
-
-    print("\n=== RAGAS Evaluation Results ===")
-    for metric in ["faithfulness", "answer_relevancy", "context_recall", "context_precision"]:
-        if metric in scores:
-            print(f"  {metric:20s}: {scores[metric]:.3f}")
-    return scores
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--dataset",
+        type=str,
+        default=None,
+        help="Path to dataset JSONL (default: from EvalConfig)",
+    )
+    parser.add_argument(
+        "--skip-ragas",
+        action="store_true",
+        help="Skip RAGAS evaluation",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Results output directory (default: from EvalConfig)",
+    )
     args = parser.parse_args()
 
     setup_logging()
     setup_llamaindex()
-    run_ragas_eval(RagPipeline(), limit=args.limit)
+
+    config = EvalConfig()
+    if args.pipeline:
+        config.pipelines = args.pipeline
+    if args.dataset:
+        config.dataset_path = args.dataset
+    if args.skip_ragas:
+        config.run_ragas = False
+    if args.output:
+        config.results_dir = args.output
+    if args.limit:
+        config.batch_size = args.limit
+
+    logger.info(
+        "eval_run_started",
+        pipelines=config.pipelines,
+        dataset=config.dataset_path,
+        batch_size=config.batch_size,
+        ragas=config.run_ragas,
+    )
+
+    results = run_evals(config)
+    if not results:
+        logger.error("no_results_produced")
+        sys.exit(1)
+
+    all_passed = all(
+        r.get("custom_metrics", {}).get("avg_citation_accuracy", 0) > 0
+        or not r.get("examples")
+        for r in results
+    )
+    sys.exit(0 if all_passed else 1)
+
+
+if __name__ == "__main__":
+    main()

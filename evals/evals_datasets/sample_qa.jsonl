@@ -1,0 +1,10 @@
+{"question": "What is the main purpose of context engineering?", "ground_truth": "Context engineering is the practice of carefully designing what information an LLM receives to improve its outputs."}
+{"question": "What is the lost-in-the-middle problem?", "ground_truth": "Models underweight information placed in the middle of long contexts, performing better on content at the start and end."}
+{"question": "What chunk size is recommended for RAG?", "ground_truth": "256-512 tokens with 10-20% overlap is typically recommended."}
+{"question": "What is hybrid search in RAG?", "ground_truth": "Hybrid search combines dense vector similarity search with sparse BM25 keyword search, typically fused with RRF."}
+{"question": "What does the ReAct pattern stand for?", "ground_truth": "ReAct stands for Reason + Act, an agent pattern that interleaves thinking and tool use."}
+{"question": "What is the difference between faithfulness and answer_relevancy in RAG evaluation?", "ground_truth": "Faithfulness measures whether the answer is grounded in the retrieved context, while answer_relevancy measures whether the answer addresses the question."}
+{"question": "What is RRF in hybrid search?", "ground_truth": "RRF stands for Reciprocal Rank Fusion, a method for combining dense and sparse search results by ranking based on reciprocal ranks."}
+{"question": "What is an agent in the context of LLMs?", "ground_truth": "An LLM agent is a system where a language model drives a loop of reasoning, tool calling, and observation to accomplish tasks autonomously."}
+{"question": "What is the purpose of chunk overlap in document ingestion?", "ground_truth": "Chunk overlap ensures that context is not lost at chunk boundaries by including a small portion of the preceding chunk in the next chunk."}
+{"question": "What is a vector database used for in RAG?", "ground_truth": "A vector database stores document embeddings (vector representations) and enables efficient similarity search to retrieve the most relevant documents for a query."}

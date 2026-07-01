@@ -35,11 +35,23 @@ format:  ## Auto-fix style issues
 	ruff check --fix src/ tests/
 	ruff format src/ tests/
 
-eval:  ## Run the RAGAS evaluation suite
+eval:  ## Run the full evaluation suite (RAGAS + custom metrics)
 	python evals/run_evals.py
+
+eval-rag:  ## Run evals on the raw LlamaIndex RAG pipeline
+	python evals/run_evals.py --pipeline rag
+
+eval-agent:  ## Run evals on the full LangGraph agent
+	python evals/run_evals.py --pipeline agent
+
+eval-all:  ## Run evals on both pipelines
+	python evals/run_evals.py --pipeline rag agent
 
 eval-quick:  ## Run evals on first 3 examples only
 	python evals/run_evals.py --limit 3
+
+eval-report:  ## Show latest eval results
+	ls -t evals/results/*.json | head -1 | xargs python -m json.tool
 
 audit:  ## Print the assembled context for inspection
 	python scripts/audit_context.py --message "What is context engineering?"
