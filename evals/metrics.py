@@ -29,14 +29,18 @@ def run_ragas_metrics(
     ground_truths: list[str],
     metric_names: list[str] | None = None,
 ) -> dict[str, float]:
-    from datasets import Dataset
-    from ragas import evaluate
-    from ragas.metrics import (
-        answer_relevancy,
-        context_precision,
-        context_recall,
-        faithfulness,
-    )
+    try:
+        from datasets import Dataset
+        from ragas import evaluate
+        from ragas.metrics import (
+            answer_relevancy,
+            context_precision,
+            context_recall,
+            faithfulness,
+        )
+    except (ImportError, Exception) as exc:
+        logger.warning("ragas_import_failed", error=str(exc))
+        return {}
 
     _metric_map = {
         "faithfulness": faithfulness,
@@ -58,16 +62,19 @@ def run_ragas_metrics(
         "contexts": contexts,
         "ground_truth": ground_truths,
     }
-    dataset = Dataset.from_dict(rows)
 
-    logger.info("ragas_evaluating", example_count=len(questions), metrics=names)
-    scores = evaluate(dataset, metrics=metrics)
-
-    result: dict[str, float] = {}
-    for name in names:
-        if name in scores:
-            result[name] = round(float(scores[name]), 4)
-    return result
+    try:
+        dataset = Dataset.from_dict(rows)
+        logger.info("ragas_evaluating", example_count=len(questions), metrics=names)
+        scores = evaluate(dataset, metrics=metrics)
+        result: dict[str, float] = {}
+        for name in names:
+            if name in scores:
+                result[name] = round(float(scores[name]), 4)
+        return result
+    except Exception as exc:
+        logger.warning("ragas_evaluation_failed", error=str(exc))
+        return {}
 
 
 def run_deepeval_metrics(
@@ -121,15 +128,16 @@ def run_llm_judge_metrics(
     ground_truths: list[str],
     model_name: str = "gemini-2.5-flash",
 ) -> dict[str, float]:
-    from langchain_google_genai import ChatGoogleGenerativeAI
+    try:
+        import google.generativeai as genai
+    except ImportError:
+        logger.warning("google_generativeai_not_installed")
+        return {}
 
     from src.config import settings
 
-    llm = ChatGoogleGenerativeAI(
-        model=model_name,
-        google_api_key=settings.google_api_key,
-        temperature=0.0,
-    )
+    genai.configure(api_key=settings.google_api_key)
+    model = genai.GenerativeModel(model_name)
 
     completeness_scores: list[float] = []
     for q, a, gt in zip(questions, answers, ground_truths, strict=False):
@@ -148,8 +156,8 @@ Score the answer on completeness (0.0 - 1.0):
 
 Return ONLY a number between 0.0 and 1.0."""
         try:
-            resp = llm.invoke(prompt)
-            score = float(str(resp.content).strip())
+            resp = model.generate_content(prompt)
+            score = float(str(resp.text).strip())
             completeness_scores.append(max(0.0, min(1.0, score)))
         except Exception as exc:
             logger.warning("llm_judge_failed", question=q[:40], error=str(exc))

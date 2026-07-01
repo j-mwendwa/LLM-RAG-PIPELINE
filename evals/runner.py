@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 
 from evals.config import EvalConfig
-from evals.datasets import load_dataset, validate_dataset
+from evals.loader import load_dataset, validate_dataset
 from evals.metrics import (
     MetricsCollector,
     run_deepeval_metrics,
@@ -53,8 +54,11 @@ def run_pipeline_eval(
     contexts_list: list[list[str]] = []
     ground_truths: list[str] = []
 
-    for ex in examples:
+    for i, ex in enumerate(examples):
         logger.debug("evaluating", question=ex.question[:60])
+        if i > 0 and config.query_delay_seconds > 0:
+            logger.debug("rate_limit_delay", seconds=config.query_delay_seconds)
+            time.sleep(config.query_delay_seconds)
         result = pipeline.query(ex.question)
 
         questions.append(ex.question)

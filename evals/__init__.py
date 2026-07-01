@@ -1,5 +1,5 @@
 from evals.config import EvalConfig
-from evals.datasets import EvalExample, load_dataset, validate_dataset
+from evals.loader import EvalExample, load_dataset, validate_dataset
 from evals.reporting import generate_markdown, print_summary, save_results
 from evals.runner import run_evals, run_pipeline_eval
 

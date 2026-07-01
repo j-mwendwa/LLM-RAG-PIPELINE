@@ -23,3 +23,4 @@ class EvalConfig(BaseSettings):  # type: ignore[misc]
     max_agent_iterations: int = 8
     temperature: float = 0.0
     llm_as_judge_model: str = "gemini-2.5-flash"
+    query_delay_seconds: float = 0.0

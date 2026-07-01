@@ -58,6 +58,12 @@ def main() -> None:
         default=None,
         help="Results output directory (default: from EvalConfig)",
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="Seconds between each query to avoid rate limits (default: 0)",
+    )
     args = parser.parse_args()
 
     setup_logging()
@@ -72,8 +78,8 @@ def main() -> None:
         config.run_ragas = False
     if args.output:
         config.results_dir = args.output
-    if args.limit:
-        config.batch_size = args.limit
+    if args.delay:
+        config.query_delay_seconds = args.delay
 
     logger.info(
         "eval_run_started",
