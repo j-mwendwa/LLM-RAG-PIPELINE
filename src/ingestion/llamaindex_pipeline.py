@@ -43,7 +43,8 @@ def _safe_file_list(directory: Path) -> list[str]:
     return files
 
 
-def build_ingestion_pipeline(vector_store: Any = None) -> IngestionPipeline:
+def build_ingestion_pipeline(vector_store: float|int
+ = None) -> IngestionPipeline:
     """Build a pipeline with sentence splitting + title extraction."""
     ingest_cfg = cfg.get("ingestion", {})
     transformations: list[Any] = [

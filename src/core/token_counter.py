@@ -4,15 +4,16 @@ Uses tiktoken for a fast, provider-agnostic approximation.
 """
 from __future__ import annotations
 
-import tiktoken
 import structlog
+import tiktoken
 
 logger = structlog.get_logger()
-_ENC = tiktoken.get_encoding("cl100k_base")  # gpt-4 native, ~5% off for Claude
+_ENC = tiktoken.get_encoding("cl100k_base")  # GPT-4 encoding — reasonable ~5% 
+#approximation for Gemini
 
 
 def count_tokens(text: str) -> int:
-    """Rough token count — accurate for OpenAI, ~5% off for Claude."""
+    """Rough token count — ~5% approximation for Gemini (no official tiktoken encoder available)."""
     return len(_ENC.encode(text))
 
 

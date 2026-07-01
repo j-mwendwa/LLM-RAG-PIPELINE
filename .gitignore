@@ -22,6 +22,8 @@ data/processed/
 data/embeddings/
 data/memory/
 data/checkpoints.db
+data/checkpoints.db-shm
+data/checkpoints.db-wal
 *.pkl
 *.pt
 *.safetensors
@@ -30,6 +32,7 @@ checkpoints/
 
 # Vector DBs
 .chroma/
+chroma/
 chroma_db/
 qdrant_storage/
 *.index
@@ -46,6 +49,7 @@ evals/cache/
 .DS_Store
 .idea/
 .vscode/
+.coverage
 *.log
 *.tmp
 *.swp

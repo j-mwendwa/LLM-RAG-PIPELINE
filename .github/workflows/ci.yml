@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 env:
-  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:

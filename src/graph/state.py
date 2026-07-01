@@ -27,11 +27,10 @@ class AgentState(TypedDict):
     # Citations gathered from tool calls this turn.
     sources: list[str]
 
+    #Security decision from the guardrail node.
+    input_security: dict | None
+
     # Output + control.
     final_answer: str | None
     iteration: int
     max_iterations: int
-
-    # Set True by input_guard_node when the request is blocked, so the router
-    # can short-circuit directly to END without running the agent.
-    guardrail_triggered: bool

@@ -23,8 +23,8 @@ class Settings(BaseSettings):
     )
 
     # LLM Providers
-    anthropic_api_key: str | None = None
-    openai_api_key: str | None = None
+    google_api_key: str | None = None      # primary — aistudio.google.com/apikey
+    openai_api_key: str | None = None      # optional fallback
 
     # Vector DBs
     vector_backend: str = "chroma"  # chroma | qdrant
@@ -62,13 +62,16 @@ class Settings(BaseSettings):
         return {k.strip() for k in self.api_keys.split(",") if k.strip()}
 
     @model_validator(mode="after")
-    def check_at_least_one_llm(self) -> "Settings":
-        if not any([self.anthropic_api_key, self.openai_api_key]):
-            logger.warning("no_llm_api_key_set", hint="Set ANTHROPIC_API_KEY in .env")
+    def check_at_least_one_llm(self) -> Settings:
+        if not any([self.google_api_key, self.openai_api_key]):
+            logger.warning(
+                "no_llm_api_key_set",
+                hint="Set GOOGLE_API_KEY in .env (aistudio.google.com/apikey)",
+            )
         return self
 
     @model_validator(mode="after")
-    def check_production_api_keys(self) -> "Settings":
+    def check_production_api_keys(self) -> Settings:
         """Refuse to start in production if the insecure default key is still set."""
         _DEFAULT_KEY = "dev-local-key"  # noqa: N806
         if self.app_env == "production" and _DEFAULT_KEY in self.allowed_api_keys:

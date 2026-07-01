@@ -1,5 +1,5 @@
 """
-Integration test for the agent graph — requires a live ANTHROPIC_API_KEY and an
+Integration test for the agent graph — requires a live GOOGLE_API_KEY and an
 ingested knowledge base. Marked `integration` so it's skipped in CI by default.
 """
 from __future__ import annotations

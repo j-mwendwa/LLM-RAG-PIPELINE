@@ -10,6 +10,7 @@ from src.tools.knowledge_base import knowledge_base_search
 
 TOOLS: list[BaseTool] = [
     knowledge_base_search,
+
 ]
 
 TOOLS_BY_NAME: dict[str, BaseTool] = {t.name: t for t in TOOLS}

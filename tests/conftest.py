@@ -3,8 +3,9 @@ Shared pytest fixtures used across unit and integration test suites.
 """
 from __future__ import annotations
 
-import pytest
 from unittest.mock import MagicMock
+
+import pytest
 
 
 @pytest.fixture
@@ -33,7 +34,7 @@ def clean_state() -> dict:
         "final_answer": None,
         "iteration": 0,
         "max_iterations": 8,
-        "guardrail_triggered": False,
+        "input_security": None,
     }
 
 
@@ -43,7 +44,7 @@ def blocked_state(clean_state: dict) -> dict:
     return {
         **clean_state,
         "final_answer": "Your request could not be processed.",
-        "guardrail_triggered": True,
+        "input_security": {"decision": "reject", "reason": "Your request could not be processed."},
     }
 
 

@@ -42,3 +42,4 @@ def get_vector_store(collection: str | None = None) -> Any:
         return QdrantVectorStore(client=client, collection_name=name, enable_hybrid=True)
 
     raise ConfigError(f"Unknown VECTOR_BACKEND '{backend}' (expected 'chroma' or 'qdrant')")
+

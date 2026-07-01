@@ -1,13 +1,10 @@
 """
 LangGraph graph assembly.
 
-Full guarded agent loop:
+Tool-calling agent loop:
+    agent ──(tool_calls?)──▶ tools ──▶ agent ──▶ … ──▶ END
 
-    input_guard ──(blocked?)──▶ END
-                ──(ok?)──────▶ agent ──(tool_calls?)──▶ tools ──▶ agent ──▶ …
-                                     ──(final?)───────▶ output_guard ──▶ END
-
-Import ``get_app()`` to build a compiled graph with SQLite persistence.
+Import `get_app()` to build a compiled graph with SQLite persistence.
 """
 from __future__ import annotations
 
@@ -19,40 +16,31 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, StateGraph
 
 from src.config import cfg
-from src.graph.edges import after_input_guard, should_continue
+from src.graph.edges import route_after_input_check, should_continue
 from src.graph.guardrails import input_guard_node, output_guard_node
-from src.graph.nodes import agent_node, tool_node
+from src.graph.nodes import agent_node, rejection_node, tool_node
 from src.graph.state import AgentState
 
 logger = structlog.get_logger()
 
 
 def build_graph(checkpointer: SqliteSaver | None = None):  # noqa: ANN201
-    """Assemble the guarded tool-calling agent workflow."""
+    """Assemble the tool-calling agent workflow."""
     workflow = StateGraph(AgentState)
-
-    # Nodes
-    workflow.add_node("input_guard", input_guard_node)
     workflow.add_node("agent", agent_node)
     workflow.add_node("tools", tool_node)
-    workflow.add_node("output_guard", output_guard_node)
+    workflow.add_node("input_guardrail", input_guard_node)
+    workflow.add_node("output_guardrail", output_guard_node)
+    workflow.add_node("rejection", rejection_node)
+    workflow.add_conditional_edges("input_guardrail", route_after_input_check,
+                                   {"rejection_node": "rejection",
+                                    "agent_node": "agent"})
 
-    # Entry point
-    workflow.set_entry_point("input_guard")
-
-    # Edges
-    workflow.add_conditional_edges(
-        "input_guard",
-        after_input_guard,
-        {"agent": "agent", "__end__": END},
-    )
-    workflow.add_conditional_edges(
-        "agent",
-        should_continue,
-        {"tools": "tools", "output_guard": "output_guard"},
-    )
+    workflow.set_entry_point("input_guardrail")
+    workflow.add_conditional_edges("agent", should_continue, {"tools": "tools", "output_guardrail": "output_guardrail"})
     workflow.add_edge("tools", "agent")
-    workflow.add_edge("output_guard", END)
+    workflow.add_edge("rejection", END)
+    workflow.add_edge("output_guardrail", END)
 
     interrupt = ["tools"] if cfg.get("graph", {}).get("human_in_the_loop", False) else None
     logger.info("graph_built", human_in_the_loop=bool(interrupt))

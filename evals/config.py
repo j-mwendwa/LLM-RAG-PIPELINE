@@ -19,7 +19,7 @@ class EvalConfig(BaseSettings):  # type: ignore[misc]
         "context_recall",
         "context_precision",
     ]
-    batch_size: int = 5
+    batch_size: int = 1
     max_agent_iterations: int = 8
     temperature: float = 0.0
     llm_as_judge_model: str = "gemini-2.5-flash"

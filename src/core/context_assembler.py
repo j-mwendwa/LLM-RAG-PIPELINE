@@ -25,7 +25,9 @@ class ContextBlock: #This class represents a block of context with a label, cont
 
 
 @dataclass
-class AssembledContext: #Represents how an assembled class will look like,also includes the system prompt, retrieved documents, entity memory, conversation summary, and user message and calculates the total token count for the context.
+class AssembledContext: #Represents how an assembled class will look like,also includes the system prompt, 
+    #retrieved documents, entity memory, conversation summary, and 
+    # user message and calculates the total token count for the context.
     system_prompt: ContextBlock
     retrieved_docs: list[ContextBlock] = field(default_factory=list)
     entity_memory: ContextBlock | None = None
@@ -44,7 +46,9 @@ class AssembledContext: #Represents how an assembled class will look like,also i
         return sum(b.token_count for b in blocks)
 
     def log_breakdown(self) -> None:
-        logger.info(   #Calculates and logs the token count breakdown for each section of the context, including system prompt, retrieved documents, entity memory, conversation summary, user message, and total tokens.
+        logger.info(   #Calculates and logs the token count breakdown for each section of the context,
+            # including system prompt, retrieved documents, entity memory, conversation summary, user message, 
+            # and total tokens.
             "context_breakdown",
             system=self.system_prompt.token_count,
             docs=sum(b.token_count for b in self.retrieved_docs),
@@ -61,7 +65,9 @@ class ContextAssembler:
     Tracks every token, every section.
     """
 
-    def __init__(   #Intializes the ContextAssembler with a prompt name, prompt version, and token budget. The prompt name and version are used to load the appropriate system prompt, while the token budget is used to log warnings if the total context exceeds the specified limit.
+    def __init__(   #Intializes the ContextAssembler with a prompt name, prompt version, 
+            #and token budget. The prompt name and version are used to load the appropriate system prompt,
+            #  while the token budget is used to log warnings if the total context exceeds the specified limit.
         self,
         prompt_name: str = "main",
         prompt_version: str = "v1",

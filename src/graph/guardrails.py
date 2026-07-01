@@ -160,11 +160,10 @@ def input_guard_node(state: AgentState) -> dict:
     """
     Validate the incoming user request before it reaches the agent.
 
-    • PASS  → returns ``{"guardrail_triggered": False}`` and the graph
-               continues to the agent node.
-    • BLOCK → returns a rejection message as ``final_answer`` and sets
-               ``guardrail_triggered=True`` so the conditional edge routes
-               directly to END (bypassing the agent entirely).
+    • PASS  → returns ``{"input_security": {"decision": "allow", ...}}``
+               and the graph continues to the agent node.
+    • BLOCK → returns ``{"input_security": {"decision": "reject", ...}}``
+               so the conditional edge routes to the rejection node.
     """
     task = state.get("task", "")
     violations = _collect_input_violations(task)
@@ -181,12 +180,11 @@ def input_guard_node(state: AgentState) -> dict:
             violations=violations,
         )
         return {
-            "final_answer": rejection,
-            "guardrail_triggered": True,
+            "input_security": {"decision": "reject", "reason": rejection},
         }
 
     logger.info("input_guard_passed", task_len=len(task))
-    return {"guardrail_triggered": False}
+    return {"input_security": {"decision": "allow", "reason": ""}}
 
 
 def output_guard_node(state: AgentState) -> dict:

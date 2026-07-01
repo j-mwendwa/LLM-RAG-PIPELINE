@@ -2,8 +2,8 @@
 # Secrets stay in .env; only non-sensitive settings here.
 
 llm:
-  default_model: claude-sonnet-4-20250514
-  fallback_model: claude-haiku-4-5-20251001
+  default_model: gemini-2.5-flash   # fast, cost-effective — use gemini-2.5-pro for harder tasks
+  fallback_model: gemini-2.5-pro
   max_tokens: 2048
   temperature: 0.0
   timeout_seconds: 30

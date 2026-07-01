@@ -8,6 +8,7 @@ information a downstream agent needs to continue the dialogue coherently.
 - Durable facts about the user or domain worth remembering.
 - Decisions made and open questions still pending.
 - Key findings retrieved from the knowledge base.
+-first two message exchanges and last message
 </what_to_keep>
 
 <what_to_drop>

@@ -8,10 +8,8 @@ from __future__ import annotations
 import json
 
 import structlog
-from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
-
-from src.core.exceptions import ToolError
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 from src.config import cfg, settings
 from src.core.context_assembler import ContextAssembler
@@ -21,9 +19,9 @@ from src.tools.registry import TOOLS, TOOLS_BY_NAME
 
 logger = structlog.get_logger()
 
-_llm = ChatAnthropic(
-    model=cfg.get("llm", {}).get("default_model", "claude-sonnet-4-20250514"),
-    api_key=settings.anthropic_api_key,
+_llm = ChatGoogleGenerativeAI(
+    model=cfg.get("llm", {}).get("default_model", "gemini-2.5-flash"),
+    google_api_key=settings.google_api_key,
     max_tokens=cfg.get("llm", {}).get("max_tokens", 2048),
     temperature=cfg.get("llm", {}).get("temperature", 0.0),
 ).bind_tools(TOOLS)
@@ -62,11 +60,7 @@ def agent_node(state: AgentState) -> dict:
 def tool_node(state: AgentState) -> dict:
     """Execute every tool call requested in the last AI message."""
     last = state["messages"][-1]
-    if not isinstance(last, AIMessage):
-        raise ToolError(
-            f"tool_node expected the last message to be an AIMessage, "
-            f"got {type(last).__name__}"
-        )
+    assert isinstance(last, AIMessage)
 
     tool_messages: list[ToolMessage] = []
     sources = list(state.get("sources", []))
@@ -88,3 +82,11 @@ def tool_node(state: AgentState) -> dict:
         )
 
     return {"messages": tool_messages, "sources": sources}
+
+
+def rejection_node(state: AgentState)-> dict:
+    """Executes only if the input guardrail fails."""
+    security = state.get("input_security") or {}
+    reason = security.get("reason", "Security violation.")
+    response = AIMessage(content=f"Sorry, I cannot process this request. Safety Flag: {reason}")
+    return {"messages": [response], "final_answer": response.content}

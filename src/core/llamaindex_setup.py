@@ -18,14 +18,13 @@ def setup_llamaindex() -> None:
     """Configure LlamaIndex global settings from config.yaml + .env."""
     model_cfg = cfg.get("llm", {})
 
-    # LLM
-    if settings.anthropic_api_key:
-        from llama_index.llms.anthropic import Anthropic
+    # LLM — prefer Google Gemini; fall back silently if no key is set.
+    if settings.google_api_key:
+        from llama_index.llms.gemini import Gemini  # noqa: PLC0415
 
-        LISettings.llm = Anthropic(
-            model=model_cfg.get("default_model", "claude-sonnet-4-20250514"),
-            max_tokens=model_cfg.get("max_tokens", 2048),
-            api_key=settings.anthropic_api_key,
+        LISettings.llm = Gemini(
+            model_name=f"models/{model_cfg.get('default_model', 'gemini-2.5-flash')}",
+            api_key=settings.google_api_key,
         )
 
     # Embeddings (local, no API cost)

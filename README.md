@@ -1,4 +1,4 @@
-# rag-agent
+# LLM-RAG-PIPELINE
 
 A production-shaped **knowledge-base RAG agent**: LlamaIndex handles ingestion and
 retrieval, **LangGraph** sits on top as the orchestration layer (a tool-calling agent
@@ -8,20 +8,20 @@ visibility into every token the model sees.
 ```
                     ┌──────────────────────────────────────────┐
    user ──▶ FastAPI │  auth (X-API-Key) · rate limit (slowapi)  │
-                    └───────────────────┬──────────────────────┘
-                                        ▼
-                         ┌─────────── LangGraph ───────────┐
-                         │   agent ──(tool calls?)──▶ tools │
-                         │     ▲                         │   │
-                         │     └──────── loop ◀──────────┘   │
-                         └───────┬───────────────┬──────────┘
-              context assembler  │               │  knowledge_base_search tool
-            (prompts + memory +  │               ▼
-             token accounting)   │       ┌──── LlamaIndex ────┐
-                                 │       │ ingest · retrieve  │
-              entity memory  ◀───┘       └─────────┬──────────┘
-              + conv summary                       ▼
-              (SQLite checkpoints)        Chroma (dev) │ Qdrant (prod)
+                     └───────────────────┬──────────────────────┘
+                                         ▼
+                          ┌─────────── LangGraph ───────────┐
+                          │   agent ──(tool calls?)──▶ tools │
+                          │     ▲                         │   │
+                          │     └──────── loop ◀──────────┘   │
+                          └───────┬───────────────┬──────────┘
+               context assembler  │               │  knowledge_base_search tool
+             (prompts + memory +  │               ▼
+              token accounting)   │       ┌──── LlamaIndex ────┐
+                                  │       │ ingest · retrieve  │
+               entity memory  ◀───┘       └─────────┬──────────┘
+               + conv summary                       ▼
+               (SQLite checkpoints)        Chroma (dev) │ Qdrant (prod)
 ```
 
 ## Stack
@@ -30,34 +30,54 @@ visibility into every token the model sees.
 |------------------|---------------------------------------------------------------|
 | Knowledge base   | LlamaIndex (ingestion pipeline + query engine)                |
 | Orchestration    | LangGraph (tool-calling agent, SQLite checkpointer)           |
-| LLM              | Anthropic Claude (`claude-sonnet-4`)                          |
+| LLM              | Google Gemini (`gemini-2.5-flash` / `gemini-2.5-pro`)         |
 | Vector DB        | Chroma (dev) · Qdrant (prod) — switch via `VECTOR_BACKEND`    |
-| Embeddings       | `BAAI/bge-small-en-v1.5` (local, no API cost)                 |
+| Embeddings       | `BAAI/bge-small-en-v1.5` (local, no API cost, dim=384)       |
 | Serving          | FastAPI + API-key auth + slowapi rate limiting                |
 | Observability    | LangSmith tracing + structured token logging                 |
 | Evaluation       | RAGAS (faithfulness, relevancy, recall, precision)           |
 
 ## Quick start
 
+### 1. Install
+
 ```bash
-cd rag-agent
-cp .env.example .env          # add your ANTHROPIC_API_KEY (and LANGSMITH_API_KEY)
+git clone https://github.com/j-mwendwa/LLM-RAG-PIPELINE.git
+cd LLM-RAG-PIPELINE
+cp .env.example .env          # add your GOOGLE_API_KEY (get one at aistudio.google.com/apikey)
 make install                  # install deps + pre-commit hooks
-make dev                      # start Chroma + Qdrant in Docker
+```
 
-# drop documents into data/raw/, then build the knowledge base
+### 2. Ingest documents
+
+Drop PDFs or text files into `data/raw/`, then build the knowledge base:
+
+```bash
 make ingest
+```
 
+No Docker required — Chroma falls back to a local persistent store automatically.
+
+### 3. Start the API
+
+```bash
 make serve                    # FastAPI at http://localhost:8000
 ```
 
-Call the API:
+Open **http://localhost:8000/docs** for the Swagger UI.
+
+### 4. Chat
 
 ```bash
-curl -s http://localhost:8000/chat \
+curl -s -X POST http://localhost:8000/api/v1/chat \
   -H "Content-Type: application/json" \
   -H "X-API-Key: dev-local-key" \
-  -d '{"message": "What is in the knowledge base?"}'
+  -d '{"message": "What is in the knowledge base?"}' | python3 -m json.tool
+```
+
+```bash
+# Health check (no auth required)
+curl http://localhost:8000/api/v1/health
 ```
 
 ## Context engineering
