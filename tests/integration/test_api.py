@@ -13,7 +13,7 @@ without any external services.  Tests cover:
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,7 +36,8 @@ def client():
 
     with (
         patch("src.api.routes.get_app") as mock_get_app,
-        patch("src.api.routes.run_turn", return_value=mock_result),
+        patch("src.api.routes.run_turn", new=AsyncMock(return_value=mock_result)),
+        patch("src.api.main.load_mcp_tools", new=AsyncMock(return_value=[])),
         patch("src.core.llamaindex_setup.setup_llamaindex"),
         patch("src.core.tracing.setup_langsmith"),
     ):

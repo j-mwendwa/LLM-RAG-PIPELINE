@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
@@ -42,14 +42,21 @@ def _make_assembled_context(system_text: str = "You are a helpful assistant."):
 class TestAgentNode:
     """Tests for the `agent_node` function."""
 
+    @staticmethod
+    def _mock_bound_llm(ai_msg: AIMessage) -> MagicMock:
+        """Return a stand-in for _bound_llm() whose model awaits to *ai_msg*."""
+        model = MagicMock()
+        model.ainvoke = AsyncMock(return_value=ai_msg)
+        return MagicMock(return_value=model)
+
     @patch("src.graph.nodes.count_messages_tokens", return_value=100)
     @patch("src.graph.nodes.log_token_budget")
     @patch("src.graph.nodes._assembler")
-    @patch("src.graph.nodes._llm")
-    def test_returns_messages_and_increments_iteration(
-        self, mock_llm, mock_assembler, _log_budget, _count_tokens
+    async def test_returns_messages_and_increments_iteration(
+        self, mock_assembler, _log_budget, _count_tokens
     ):
         """agent_node should return the LLM response and iteration + 1."""
+        from src.graph import nodes
         from src.graph.nodes import agent_node
 
         # Arrange — assembler returns a fake context
@@ -58,7 +65,7 @@ class TestAgentNode:
         # LLM returns an AIMessage without tool calls
         ai_msg = AIMessage(content="RAG is Retrieval-Augmented Generation.")
         ai_msg.tool_calls = []
-        mock_llm.invoke.return_value = ai_msg
+        mock_bound = self._mock_bound_llm(ai_msg)
 
         state = {
             "messages": [HumanMessage(content="What is RAG?")],
@@ -69,7 +76,8 @@ class TestAgentNode:
         }
 
         # Act
-        result = agent_node(state)
+        with patch.object(nodes, "_bound_llm", mock_bound):
+            result = await agent_node(state)
 
         # Assert
         assert result["iteration"] == 1
@@ -77,23 +85,22 @@ class TestAgentNode:
         assert result["messages"][0] is ai_msg
         assert result["final_answer"] == "RAG is Retrieval-Augmented Generation."
         mock_assembler.assemble.assert_called_once()
-        mock_llm.invoke.assert_called_once()
+        mock_bound.return_value.ainvoke.assert_awaited_once()
 
     @patch("src.graph.nodes.count_messages_tokens", return_value=50)
     @patch("src.graph.nodes.log_token_budget")
     @patch("src.graph.nodes._assembler")
-    @patch("src.graph.nodes._llm")
-    def test_no_final_answer_when_tool_calls_present(
-        self, mock_llm, mock_assembler, _log_budget, _count_tokens
+    async def test_no_final_answer_when_tool_calls_present(
+        self, mock_assembler, _log_budget, _count_tokens
     ):
         """If the LLM response contains tool_calls, final_answer should NOT be set."""
+        from src.graph import nodes
         from src.graph.nodes import agent_node
 
         mock_assembler.assemble.return_value = _make_assembled_context()
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [{"name": "knowledge_base_search", "args": {"question": "RAG"}, "id": "tc1"}]
-        mock_llm.invoke.return_value = ai_msg
 
         state = {
             "messages": [HumanMessage(content="What is RAG?")],
@@ -103,7 +110,8 @@ class TestAgentNode:
             "iteration": 2,
         }
 
-        result = agent_node(state)
+        with patch.object(nodes, "_bound_llm", self._mock_bound_llm(ai_msg)):
+            result = await agent_node(state)
 
         assert result["iteration"] == 3
         assert "final_answer" not in result
@@ -111,17 +119,16 @@ class TestAgentNode:
     @patch("src.graph.nodes.count_messages_tokens", return_value=50)
     @patch("src.graph.nodes.log_token_budget")
     @patch("src.graph.nodes._assembler")
-    @patch("src.graph.nodes._llm")
-    def test_iteration_starts_at_zero_when_missing(
-        self, mock_llm, mock_assembler, _log_budget, _count_tokens
+    async def test_iteration_starts_at_zero_when_missing(
+        self, mock_assembler, _log_budget, _count_tokens
     ):
         """iteration defaults to 0 when absent from state."""
+        from src.graph import nodes
         from src.graph.nodes import agent_node
 
         mock_assembler.assemble.return_value = _make_assembled_context()
         ai_msg = AIMessage(content="answer")
         ai_msg.tool_calls = []
-        mock_llm.invoke.return_value = ai_msg
 
         state = {
             "messages": [HumanMessage(content="hi")],
@@ -131,21 +138,27 @@ class TestAgentNode:
             # no "iteration" key
         }
 
-        result = agent_node(state)
+        with patch.object(nodes, "_bound_llm", self._mock_bound_llm(ai_msg)):
+            result = await agent_node(state)
         assert result["iteration"] == 1
 
 
 class TestToolNode:
     """Tests for the `tool_node` function."""
 
-    @patch("src.graph.nodes.TOOLS_BY_NAME")
-    def test_executes_known_tool(self, mock_tools_by_name):
+    @staticmethod
+    def _async_tool(return_value: object) -> MagicMock:
+        """A tool stand-in whose ainvoke resolves to *return_value*."""
+        tool = MagicMock()
+        tool.ainvoke = AsyncMock(return_value=return_value)
+        return tool
+
+    @patch("src.graph.nodes.registry.get_tools_by_name")
+    async def test_executes_known_tool(self, mock_get_tools):
         """tool_node should invoke a registered tool and wrap the result in ToolMessage."""
         from src.graph.nodes import tool_node
 
-        mock_tool = MagicMock()
-        mock_tool.invoke.return_value = "search result"
-        mock_tools_by_name.get.return_value = mock_tool
+        mock_get_tools.return_value = {"knowledge_base_search": self._async_tool("search result")}
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [
@@ -154,7 +167,7 @@ class TestToolNode:
 
         state = {"messages": [ai_msg], "sources": []}
 
-        result = tool_node(state)
+        result = await tool_node(state)
 
         assert len(result["messages"]) == 1
         assert isinstance(result["messages"][0], ToolMessage)
@@ -163,12 +176,12 @@ class TestToolNode:
         # knowledge_base_search should add to sources
         assert "What is RAG?" in result["sources"]
 
-    @patch("src.graph.nodes.TOOLS_BY_NAME")
-    def test_unknown_tool_returns_error_message(self, mock_tools_by_name):
+    @patch("src.graph.nodes.registry.get_tools_by_name")
+    async def test_unknown_tool_returns_error_message(self, mock_get_tools):
         """tool_node should produce an error string for an unregistered tool."""
         from src.graph.nodes import tool_node
 
-        mock_tools_by_name.get.return_value = None
+        mock_get_tools.return_value = {}
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [
@@ -177,18 +190,16 @@ class TestToolNode:
 
         state = {"messages": [ai_msg], "sources": []}
 
-        result = tool_node(state)
+        result = await tool_node(state)
 
         assert "Unknown tool: nonexistent_tool" in result["messages"][0].content
 
-    @patch("src.graph.nodes.TOOLS_BY_NAME")
-    def test_non_string_result_serialized_as_json(self, mock_tools_by_name):
+    @patch("src.graph.nodes.registry.get_tools_by_name")
+    async def test_non_string_result_serialized_as_json(self, mock_get_tools):
         """Dict results should be json-serialized in the ToolMessage."""
         from src.graph.nodes import tool_node
 
-        mock_tool = MagicMock()
-        mock_tool.invoke.return_value = {"key": "value"}
-        mock_tools_by_name.get.return_value = mock_tool
+        mock_get_tools.return_value = {"some_tool": self._async_tool({"key": "value"})}
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [
@@ -197,24 +208,19 @@ class TestToolNode:
 
         state = {"messages": [ai_msg], "sources": []}
 
-        result = tool_node(state)
+        result = await tool_node(state)
 
         assert result["messages"][0].content == json.dumps({"key": "value"})
 
-    @patch("src.graph.nodes.TOOLS_BY_NAME")
-    def test_multiple_tool_calls(self, mock_tools_by_name):
+    @patch("src.graph.nodes.registry.get_tools_by_name")
+    async def test_multiple_tool_calls(self, mock_get_tools):
         """tool_node should process all tool calls in one pass."""
         from src.graph.nodes import tool_node
 
-        tool_a = MagicMock()
-        tool_a.invoke.return_value = "result_a"
-        tool_b = MagicMock()
-        tool_b.invoke.return_value = "result_b"
-
-        def get_side(name):
-            return {"tool_a": tool_a, "tool_b": tool_b}.get(name)
-
-        mock_tools_by_name.get.side_effect = get_side
+        mock_get_tools.return_value = {
+            "tool_a": self._async_tool("result_a"),
+            "tool_b": self._async_tool("result_b"),
+        }
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [
@@ -224,7 +230,7 @@ class TestToolNode:
 
         state = {"messages": [ai_msg], "sources": ["existing"]}
 
-        result = tool_node(state)
+        result = await tool_node(state)
 
         assert len(result["messages"]) == 2
         assert result["messages"][0].content == "result_a"
@@ -232,14 +238,12 @@ class TestToolNode:
         # existing sources preserved
         assert "existing" in result["sources"]
 
-    @patch("src.graph.nodes.TOOLS_BY_NAME")
-    def test_non_search_tool_does_not_add_source(self, mock_tools_by_name):
+    @patch("src.graph.nodes.registry.get_tools_by_name")
+    async def test_non_search_tool_does_not_add_source(self, mock_get_tools):
         """Only knowledge_base_search calls should append to sources."""
         from src.graph.nodes import tool_node
 
-        mock_tool = MagicMock()
-        mock_tool.invoke.return_value = "done"
-        mock_tools_by_name.get.return_value = mock_tool
+        mock_get_tools.return_value = {"other_tool": self._async_tool("done")}
 
         ai_msg = AIMessage(content="")
         ai_msg.tool_calls = [
@@ -248,7 +252,7 @@ class TestToolNode:
 
         state = {"messages": [ai_msg], "sources": []}
 
-        result = tool_node(state)
+        result = await tool_node(state)
         assert result["sources"] == []
 
 
@@ -405,7 +409,7 @@ class TestRunTurn:
     """Tests for the `run_turn` function."""
 
     @patch("src.graph.checkpointer.EntityMemory")
-    def test_run_turn_returns_answer_and_sources(self, mock_entity_cls):
+    async def test_run_turn_returns_answer_and_sources(self, mock_entity_cls):
         """run_turn should invoke the app and return a well-structured dict."""
         from src.graph.checkpointer import run_turn
 
@@ -414,13 +418,13 @@ class TestRunTurn:
         mock_entity_cls.return_value = mock_memory
 
         mock_app = MagicMock()
-        mock_app.invoke.return_value = {
+        mock_app.ainvoke = AsyncMock(return_value={
             "final_answer": "RAG = Retrieval-Augmented Generation.",
             "sources": ["doc1.pdf"],
             "guardrail_triggered": False,
-        }
+        })
 
-        result = run_turn(mock_app, task="What is RAG?", thread_id="test-thread-1")
+        result = await run_turn(mock_app, task="What is RAG?", thread_id="test-thread-1")
 
         assert result["answer"] == "RAG = Retrieval-Augmented Generation."
         assert result["sources"] == ["doc1.pdf"]
@@ -428,14 +432,14 @@ class TestRunTurn:
         assert result["guardrail_triggered"] is False
 
         # Verify the app was invoked with correct initial state
-        call_args = mock_app.invoke.call_args
+        call_args = mock_app.ainvoke.call_args
         initial_state = call_args[0][0]
         assert initial_state["task"] == "What is RAG?"
         assert initial_state["entity_memory"] == {"user_name": "Alice"}
         assert initial_state["iteration"] == 0
 
     @patch("src.graph.checkpointer.EntityMemory")
-    def test_run_turn_generates_thread_id_when_none(self, mock_entity_cls):
+    async def test_run_turn_generates_thread_id_when_none(self, mock_entity_cls):
         """When thread_id is None, run_turn should generate a UUID."""
         from src.graph.checkpointer import run_turn
 
@@ -444,19 +448,19 @@ class TestRunTurn:
         mock_entity_cls.return_value = mock_memory
 
         mock_app = MagicMock()
-        mock_app.invoke.return_value = {
+        mock_app.ainvoke = AsyncMock(return_value={
             "final_answer": "answer",
             "sources": [],
-        }
+        })
 
-        result = run_turn(mock_app, task="hello")
+        result = await run_turn(mock_app, task="hello")
 
         # Should have a valid UUID thread_id
         assert result["thread_id"] is not None
         uuid.UUID(result["thread_id"])  # Should not raise
 
     @patch("src.graph.checkpointer.EntityMemory")
-    def test_run_turn_empty_final_answer(self, mock_entity_cls):
+    async def test_run_turn_empty_final_answer(self, mock_entity_cls):
         """When final_answer is None, result should default to empty string."""
         from src.graph.checkpointer import run_turn
 
@@ -465,16 +469,16 @@ class TestRunTurn:
         mock_entity_cls.return_value = mock_memory
 
         mock_app = MagicMock()
-        mock_app.invoke.return_value = {
+        mock_app.ainvoke = AsyncMock(return_value={
             "final_answer": None,
             "sources": [],
-        }
+        })
 
-        result = run_turn(mock_app, task="question", thread_id="tid")
+        result = await run_turn(mock_app, task="question", thread_id="tid")
         assert result["answer"] == ""
 
     @patch("src.graph.checkpointer.EntityMemory")
-    def test_run_turn_guardrail_triggered(self, mock_entity_cls):
+    async def test_run_turn_guardrail_triggered(self, mock_entity_cls):
         """run_turn should propagate the guardrail_triggered flag."""
         from src.graph.checkpointer import run_turn
 
@@ -483,13 +487,13 @@ class TestRunTurn:
         mock_entity_cls.return_value = mock_memory
 
         mock_app = MagicMock()
-        mock_app.invoke.return_value = {
+        mock_app.ainvoke = AsyncMock(return_value={
             "final_answer": "blocked",
             "sources": [],
             "guardrail_triggered": True,
-        }
+        })
 
-        result = run_turn(mock_app, task="hack", thread_id="tid2")
+        result = await run_turn(mock_app, task="hack", thread_id="tid2")
         assert result["guardrail_triggered"] is True
 
 

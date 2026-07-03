@@ -13,12 +13,13 @@ def new_thread_id() -> str:
     return str(uuid.uuid4())
 
 
-def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
+async def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
     """
     Run one conversational turn through the graph.
 
     Loads per-thread entity memory, invokes the graph with checkpoint config, and
-    returns the answer, sources, and thread id.
+    returns the answer, sources, and thread id. Async because the graph's tool
+    node awaits (async-only) MCP tools.
     """
     from langchain_core.messages import HumanMessage
 
@@ -36,7 +37,7 @@ def run_turn(app: Any, task: str, thread_id: str | None = None) -> dict:
         "max_iterations": cfg.get("graph", {}).get("max_iterations", 8),
     }
     config = {"configurable": {"thread_id": tid}}
-    result = app.invoke(initial_state, config=config)
+    result = await app.ainvoke(initial_state, config=config)
 
     return {
         "answer": result.get("final_answer") or "",

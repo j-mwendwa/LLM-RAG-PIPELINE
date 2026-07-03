@@ -11,8 +11,8 @@ from src.graph.graph import get_app
 
 
 @pytest.mark.integration
-def test_agent_answers_question() -> None:
+async def test_agent_answers_question() -> None:
     app = get_app(persist=False)
-    result = run_turn(app, "What is in the knowledge base?")
+    result = await run_turn(app, "What is in the knowledge base?")
     assert isinstance(result["answer"], str)
     assert "thread_id" in result

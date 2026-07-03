@@ -41,6 +41,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=1.0",
     "langchain-core>=0.2",
     "langchain-google-genai>=2.0",           # Google Gemini via LangChain
+    "langchain-mcp-adapters>=0.3",           # consume public MCP servers as agent tools
     # --- Vector DBs ---
     "chromadb>=0.5",
     "qdrant-client>=1.9",

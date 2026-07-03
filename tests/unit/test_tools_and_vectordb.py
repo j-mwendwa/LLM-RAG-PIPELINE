@@ -50,6 +50,45 @@ class TestToolsRegistry:
         assert TOOLS_BY_NAME["knowledge_base_search"].name == "knowledge_base_search"
 
 
+class TestRegistryMcpMerge:
+    """Verify MCP tools merge into the live tool set without dropping base tools."""
+
+    def teardown_method(self):
+        # Reset registered MCP tools so tests stay isolated.
+        from src.tools import registry
+
+        registry.register_mcp_tools([])
+
+    def test_register_mcp_tools_merges_with_base(self):
+        from src.tools import registry
+
+        mcp_tool = MagicMock()
+        mcp_tool.name = "fetch_fetch"
+        registry.register_mcp_tools([mcp_tool])
+
+        names = {t.name for t in registry.get_tools()}
+        assert "knowledge_base_search" in names  # base tool preserved
+        assert "fetch_fetch" in names            # MCP tool added
+
+        by_name = registry.get_tools_by_name()
+        assert by_name["fetch_fetch"] is mcp_tool
+
+    def test_register_mcp_tools_replaces_previous_set(self):
+        from src.tools import registry
+
+        first = MagicMock()
+        first.name = "old_tool"
+        registry.register_mcp_tools([first])
+
+        second = MagicMock()
+        second.name = "new_tool"
+        registry.register_mcp_tools([second])
+
+        names = {t.name for t in registry.get_tools()}
+        assert "new_tool" in names
+        assert "old_tool" not in names           # previous MCP set cleared
+
+
 # ---------------------------------------------------------------------------
 # 2. src/tools/knowledge_base.py
 # ---------------------------------------------------------------------------

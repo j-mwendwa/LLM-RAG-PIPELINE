@@ -113,6 +113,7 @@ async def version() -> VersionResponse:
             "langsmith_tracing": bool(settings.langsmith_api_key),
             "vector_backend": settings.vector_backend,
             "human_in_the_loop": False,  # read from cfg in a future version
+            "mcp_enabled": settings.mcp_enabled,
         },
     )
 
@@ -145,7 +146,7 @@ async def chat(
         thread_id=body.thread_id,
         message_len=len(body.message),
     )
-    result = run_turn(_app, body.message, thread_id=body.thread_id)
+    result = await run_turn(_app, body.message, thread_id=body.thread_id)
     logger.info(
         "audit_chat_response",
         key_hint=hint,
