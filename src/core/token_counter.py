@@ -8,7 +8,7 @@ import structlog
 import tiktoken
 
 logger = structlog.get_logger()
-_ENC = tiktoken.get_encoding("cl100k_base")  # GPT-4 encoding — reasonable ~5% 
+_ENC = tiktoken.get_encoding("cl100k_base")  # GPT-4 encoding — reasonable ~5%
 #approximation for Gemini
 
 

@@ -56,6 +56,14 @@ class Settings(BaseSettings):
     # Use "*" for open APIs, explicit origins for production.
     cors_origins: str = "http://localhost:3000,http://localhost:8000"
 
+    # MCP — public MCP servers consumed as agent tools (see configs/config.yaml `mcp`).
+    # Master on/off switch; per-server enablement + wiring lives in config.yaml.
+    mcp_enabled: bool = True
+    # Secrets for opt-in MCP servers (unset → that server is skipped with a warning).
+    tavily_api_key: str | None = None       # Tavily hosted web-search MCP
+    brave_api_key: str | None = None        # optional Brave Search MCP
+    database_uri: str | None = None         # Postgres MCP Pro connection string
+
     @property
     def allowed_api_keys(self) -> set[str]:
         """Parse the comma-separated API_KEYS env var into a set."""

@@ -40,6 +40,8 @@ from src.core.exceptions import RagAgentError
 from src.core.llamaindex_setup import setup_llamaindex
 from src.core.logging import setup_logging
 from src.core.tracing import setup_langsmith
+from src.tools.mcp_client import load_mcp_tools
+from src.tools.registry import register_mcp_tools
 
 logger = structlog.get_logger()
 
@@ -128,7 +130,8 @@ async def lifespan(app: FastAPI):  # noqa: ANN201
       1. Configure structured logging.
       2. Enable LangSmith tracing (if key present).
       3. Warm-up LlamaIndex globals (embeddings model, LLM, chunking).
-      4. Log configuration summary.
+      4. Load public MCP server tools and merge them into the agent's tool set.
+      5. Log configuration summary.
 
     Shutdown:
       - Emit a clean shutdown log line (useful for tracking restarts).
@@ -137,6 +140,16 @@ async def lifespan(app: FastAPI):  # noqa: ANN201
     setup_langsmith()
     setup_llamaindex()
 
+    # Load MCP tools and register them. Degrade to the knowledge-base-only tool
+    # set if MCP loading fails so the service still boots when servers are down.
+    mcp_tool_count = 0
+    try:
+        mcp_tools = await load_mcp_tools()
+        register_mcp_tools(mcp_tools)
+        mcp_tool_count = len(mcp_tools)
+    except Exception as exc:  # noqa: BLE001 — never block startup on MCP
+        logger.warning("mcp_startup_failed", error=str(exc))
+
     logger.info(
         "app_startup",
         env=settings.app_env,
@@ -144,6 +157,8 @@ async def lifespan(app: FastAPI):  # noqa: ANN201
         rate_limit=settings.rate_limit,
         tracing=bool(settings.langsmith_api_key),
         memory_encrypted=bool(settings.memory_encryption_key),
+        mcp_enabled=settings.mcp_enabled,
+        mcp_tools=mcp_tool_count,
     )
     yield
     logger.info("app_shutdown")

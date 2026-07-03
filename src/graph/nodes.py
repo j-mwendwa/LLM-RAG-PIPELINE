@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 import structlog
+from langchain_core.language_models import LanguageModelLike
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -15,16 +16,30 @@ from src.config import cfg, settings
 from src.core.context_assembler import ContextAssembler
 from src.core.token_counter import count_messages_tokens, log_token_budget
 from src.graph.state import AgentState
-from src.tools.registry import TOOLS, TOOLS_BY_NAME
+from src.tools import registry
 
 logger = structlog.get_logger()
 
-_llm = ChatGoogleGenerativeAI(
-    model=cfg.get("llm", {}).get("default_model", "gemini-2.5-flash"),
-    google_api_key=settings.google_api_key,
-    max_tokens=cfg.get("llm", {}).get("max_tokens", 2048),
-    temperature=cfg.get("llm", {}).get("temperature", 0.0),
-).bind_tools(TOOLS)
+# The LLM is bound to the tool set lazily (on first use) rather than at import,
+# so tools loaded from MCP servers at startup are included in the binding.
+_bound_llm_cache: LanguageModelLike | None = None
+_bound_tool_count: int = -1
+
+
+def _bound_llm() -> LanguageModelLike:
+    """Return the Gemini model bound to the live tool set, rebinding if it grew."""
+    global _bound_llm_cache, _bound_tool_count
+    tools = registry.get_tools()
+    if _bound_llm_cache is None or _bound_tool_count != len(tools):
+        _bound_llm_cache = ChatGoogleGenerativeAI(
+            model=cfg.get("llm", {}).get("default_model", "gemini-2.5-flash"),
+            google_api_key=settings.google_api_key,
+            max_tokens=cfg.get("llm", {}).get("max_tokens", 2048),
+            temperature=cfg.get("llm", {}).get("temperature", 0.0),
+        ).bind_tools(tools)
+        _bound_tool_count = len(tools)
+    return _bound_llm_cache
+
 
 _assembler = ContextAssembler(
     prompt_name="main",
@@ -33,7 +48,7 @@ _assembler = ContextAssembler(
 )
 
 
-def agent_node(state: AgentState) -> dict:
+async def agent_node(state: AgentState) -> dict:
     """Reason about the task; either call a tool or produce the final answer."""
     logger.info("agent_node", task=state["task"][:80], iteration=state.get("iteration", 0))
 
@@ -49,7 +64,7 @@ def agent_node(state: AgentState) -> dict:
         "agent_context", count_messages_tokens([{"content": m.content} for m in messages])
     )
 
-    response = _llm.invoke(messages)
+    response = await _bound_llm().ainvoke(messages)
     update: dict = {"messages": [response], "iteration": state.get("iteration", 0) + 1}
 
     if not response.tool_calls:
@@ -57,21 +72,23 @@ def agent_node(state: AgentState) -> dict:
     return update
 
 
-def tool_node(state: AgentState) -> dict:
+async def tool_node(state: AgentState) -> dict:
     """Execute every tool call requested in the last AI message."""
     last = state["messages"][-1]
     assert isinstance(last, AIMessage)
 
+    tools_by_name = registry.get_tools_by_name()
     tool_messages: list[ToolMessage] = []
     sources = list(state.get("sources", []))
 
     for call in last.tool_calls:
-        tool = TOOLS_BY_NAME.get(call["name"])
+        tool = tools_by_name.get(call["name"])
         logger.info("tool_call", name=call["name"], args=call["args"])
         if tool is None:
             result = f"Unknown tool: {call['name']}"
         else:
-            result = tool.invoke(call["args"])
+            # ainvoke works for both the sync KB tool and async MCP tools.
+            result = await tool.ainvoke(call["args"])
             if call["name"] == "knowledge_base_search":
                 sources.append(str(call["args"].get("question", "")))
         tool_messages.append(

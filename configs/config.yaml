@@ -38,3 +38,42 @@ graph:
   persist_checkpoints: true
   checkpoint_db: data/checkpoints.db
   human_in_the_loop: false       # set true to interrupt_before the executor node
+
+# ── Public MCP servers (consumed as agent tools via langchain-mcp-adapters) ──
+# Each enabled server is loaded at startup and its tools merged into the agent's
+# tool set alongside knowledge_base_search. Secrets live in .env, referenced here
+# by the `secret` field (the env-var NAME, never the value). A server whose
+# required secret is unset is skipped with a warning; a server whose binary/URL
+# is unreachable is skipped in isolation so the others still load.
+mcp:
+  enabled: true                  # master switch (also gated by MCP_ENABLED in .env)
+  servers:
+    # Fetch a URL and convert it to markdown. No API key. Needs `uvx` on PATH.
+    - name: fetch
+      enabled: true
+      transport: stdio
+      command: uvx
+      args: ["mcp-server-fetch"]
+
+    # Read files under data/ only (allow-list scoping). No API key. Needs `npx`.
+    - name: filesystem
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "data"]
+
+    # Tavily hosted web search — real-time search/extract. Opt-in: needs TAVILY_API_KEY.
+    - name: tavily
+      enabled: false
+      transport: http
+      url: "https://mcp.tavily.com/mcp/"
+      secret: TAVILY_API_KEY      # read from .env
+      secret_query: tavilyApiKey  # appended to url as ?tavilyApiKey=<key> at load time
+
+    # Postgres MCP Pro in read-only mode. Opt-in: needs DATABASE_URI. Needs `postgres-mcp`.
+    - name: postgres
+      enabled: false
+      transport: stdio
+      command: postgres-mcp
+      args: ["--access-mode=restricted"]
+      secret: DATABASE_URI        # injected as the DATABASE_URI env var for the subprocess

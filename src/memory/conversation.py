@@ -36,7 +36,7 @@ def summarize_history(
     if not messages:
         return previous_summary or ""
 
-    transcript = "\n".join(op
+    transcript = "\n".join(
         f"{getattr(m, 'type', 'msg')}: {getattr(m, 'content', '')}" for m in messages
     )
     system = load_prompt("summarizer_system")
