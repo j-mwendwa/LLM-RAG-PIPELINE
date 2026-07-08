@@ -21,6 +21,7 @@ data/raw/
 data/processed/
 data/embeddings/
 data/memory/
+data/uploads/
 data/checkpoints.db
 data/checkpoints.db-shm
 data/checkpoints.db-wal

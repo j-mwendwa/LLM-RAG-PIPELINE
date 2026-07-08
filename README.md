@@ -64,9 +64,11 @@ No Docker required — Chroma falls back to a local persistent store automatical
 make serve                    # FastAPI at http://localhost:8000
 ```
 
-Open **http://localhost:8000/docs** for the Swagger UI.
+Open **http://localhost:8000/** for the **chat UI** (a ChatGPT-style web interface — streaming
+answers, conversation history, and per-thread memory), or **http://localhost:8000/docs** for the
+Swagger UI. The chat UI defaults to the `dev-local-key` API key; change it in the sidebar if needed.
 
-### 4. Chat
+### 4. Chat (API)
 
 ```bash
 curl -s -X POST http://localhost:8000/api/v1/chat \

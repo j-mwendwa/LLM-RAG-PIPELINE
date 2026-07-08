@@ -1,4 +1,4 @@
-.PHONY: install dev dev-stop serve ingest test test-unit test-integration lint format eval eval-quick audit prompts-reload clean help
+.PHONY: install dev dev-stop serve ingest test test-unit test-integration test-e2e lint format eval eval-quick audit prompts-reload clean help
 
 install:  ## Install all dependencies and dev tools
 	pip install -e ".[dev,eval]"
@@ -26,6 +26,9 @@ test-unit:  ## Run unit tests only (fast, no external calls)
 
 test-integration:  ## Run integration tests (requires live APIs + ingested KB)
 	pytest tests/integration/ -v -m integration
+
+test-e2e:  ## Run E2E browser tests for the web UI (requires playwright browsers)
+	pytest tests/e2e/ -v --no-cov -p no:asyncio
 
 lint:  ## Check code style and types
 	ruff check src/ tests/

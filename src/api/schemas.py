@@ -1,4 +1,5 @@
 """Pydantic request/response models for the API."""
+
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
@@ -31,6 +32,7 @@ class IngestRequest(BaseModel):
 class IngestResponse(BaseModel):
     status: str
     collection: str | None = None
+    files: int | None = Field(None, description="Number of files ingested (upload endpoint only).")
 
 
 class HealthResponse(BaseModel):

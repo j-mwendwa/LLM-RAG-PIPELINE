@@ -49,6 +49,7 @@ dependencies = [
     "langsmith>=0.1",
     # --- Serving ---
     "fastapi>=0.111",
+    "python-multipart>=0.0.9",  # required by FastAPI for UploadFile/Form
     "uvicorn[standard]>=0.30",
     "slowapi>=0.1.9",
 ]
@@ -62,6 +63,8 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "pre-commit>=3.7",
+    "playwright>=1.44",
+    "pytest-playwright>=0.5",
 ]
 eval = [
     "ragas>=0.1",
@@ -77,6 +80,9 @@ select = ["E", "F", "I", "N", "W", "UP", "B", "ANN"]
 ignore = ["ANN101", "ANN102"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN"]
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency/param callables are the idiomatic way to declare defaults.
+extend-immutable-calls = ["fastapi.File", "fastapi.Form", "fastapi.Depends", "fastapi.Header"]
 
 [tool.mypy]
 python_version = "3.11"

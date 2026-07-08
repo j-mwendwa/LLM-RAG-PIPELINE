@@ -16,17 +16,20 @@ Features:
 Run:
     uvicorn src.api.main:app --reload --port 8000
 """
+
 from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -73,7 +76,9 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
     - Echoes the ID back in the X-Request-ID response header for tracing.
     """
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
         structlog.contextvars.bind_contextvars(request_id=request_id)
         try:
@@ -87,7 +92,9 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
 class TimingMiddleware(BaseHTTPMiddleware):
     """Add an X-Process-Time header (seconds, 4 d.p.) to every response."""
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
         start = time.perf_counter()
         response = await call_next(request)
         elapsed = time.perf_counter() - start
@@ -111,7 +118,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         "Cache-Control": "no-store",
     }
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
         response = await call_next(request)
         for header, value in self._HEADERS.items():
             response.headers.setdefault(header, value)
@@ -149,6 +158,12 @@ async def lifespan(app: FastAPI):  # noqa: ANN201
         mcp_tool_count = len(mcp_tools)
     except Exception as exc:  # noqa: BLE001 — never block startup on MCP
         logger.warning("mcp_startup_failed", error=str(exc))
+
+    # Compile the agent graph with its async checkpointer now (inside the running
+    # loop) so the first chat request doesn't pay the build cost.
+    from src.graph.graph import get_app_async
+
+    await get_app_async()
 
     logger.info(
         "app_startup",
@@ -259,6 +274,13 @@ def create_app() -> FastAPI:
 
     # ── Routes ────────────────────────────────────────────────────────────────
     app.include_router(router, prefix="/api/v1")
+
+    # ── Static chat UI ─────────────────────────────────────────────────────────
+    # Mounted last so explicit routes (/docs, /api/v1/...) keep priority and the
+    # single-page UI serves as the catch-all at "/".
+    web_dir = Path(__file__).resolve().parents[2] / "web"
+    if web_dir.exists():
+        app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")
 
     return app
 

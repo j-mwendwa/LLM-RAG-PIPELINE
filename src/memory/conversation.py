@@ -5,6 +5,7 @@ Long histories blow the token budget; instead we keep a running summary that the
 ContextAssembler injects. LangGraph's checkpointer persists the raw message list;
 this module produces the compressed view used for context assembly.
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -25,13 +26,11 @@ def _llm() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
         model=cfg.get("llm", {}).get("default_model", "gemini-2.5-flash"),
         google_api_key=settings.google_api_key,
-        max_tokens=512,
+        max_tokens=cfg.get("llm", {}).get("max_tokens", 1024),
     )
 
 
-def summarize_history(
-    messages: list[BaseMessage], previous_summary: str | None = None
-) -> str:
+def summarize_history(messages: list[BaseMessage], previous_summary: str | None = None) -> str:
     """Roll the conversation into a compact summary for context injection."""
     if not messages:
         return previous_summary or ""
@@ -45,10 +44,11 @@ def summarize_history(
     response = _llm().invoke(
         [
             SystemMessage(content=system),
-            HumanMessage(content=f"Conversation:\n{transcript}{prior}\n\nProduce an updated summary.")
+            HumanMessage(
+                content=f"Conversation:\n{transcript}{prior}\n\nProduce an updated summary."
+            ),
         ]
     )
     summary = str(response.content).strip()
     logger.info("history_summarized", turns=len(messages), summary_chars=len(summary))
     return summary
-

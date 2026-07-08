@@ -4,13 +4,27 @@ API routes: chat (agent), thread management, ingest (knowledge base), health, ve
 All mutating endpoints require the X-API-Key header.
 Rate limiting is applied globally via SlowAPIMiddleware in main.py.
 """
+
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
+from uuid import uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 
 from src.api.auth import require_api_key
 from src.api.schemas import (
@@ -23,16 +37,13 @@ from src.api.schemas import (
     VersionResponse,
 )
 from src.config import settings
-from src.graph.checkpointer import run_turn
-from src.graph.graph import get_app
+from src.graph.checkpointer import run_turn, run_turn_stream
+from src.graph.graph import get_app_async
 from src.ingestion.llamaindex_pipeline import ingest_directory
 from src.memory.entity_memory import EntityMemory
 
 logger = structlog.get_logger()
 router = APIRouter()
-
-# Compile the graph once at import time.
-_app = get_app()
 
 # Directories that the ingest endpoint is allowed to read from.
 _ALLOWED_INGEST_ROOTS: tuple[Path, ...] = (Path("data").resolve(),)
@@ -146,7 +157,8 @@ async def chat(
         thread_id=body.thread_id,
         message_len=len(body.message),
     )
-    result = await run_turn(_app, body.message, thread_id=body.thread_id)
+    app = await get_app_async()
+    result = await run_turn(app, body.message, thread_id=body.thread_id)
     logger.info(
         "audit_chat_response",
         key_hint=hint,
@@ -156,6 +168,44 @@ async def chat(
         guardrail_triggered=result.get("guardrail_triggered", False),
     )
     return ChatResponse(**result)
+
+
+@router.post(
+    "/chat/stream",
+    summary="Run one agent turn (streaming)",
+    tags=["Agent"],
+)
+async def chat_stream(
+    request: Request,
+    body: ChatRequest,
+    x_api_key: str = Depends(require_api_key),
+) -> StreamingResponse:
+    """
+    Same as `/chat`, but streams the answer as Server-Sent Events.
+
+    Each SSE frame is `data: {json}` where the JSON is either
+    `{"type": "token", "data": "<text>"}` for a streamed answer chunk or a final
+    `{"type": "done", "data": {answer, sources, thread_id, guardrail_triggered}}`.
+    """
+    hint = _key_hint(x_api_key)
+    logger.info(
+        "audit_chat_stream_request",
+        key_hint=hint,
+        thread_id=body.thread_id,
+        message_len=len(body.message),
+    )
+
+    app = await get_app_async()
+
+    async def event_gen():  # noqa: ANN202
+        async for event in run_turn_stream(app, body.message, thread_id=body.thread_id):
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── Thread management ──────────────────────────────────────────────────────────
@@ -213,5 +263,74 @@ async def ingest(
         path=str(safe_path),
         collection=body.collection,
     )
-    ingest_directory(str(safe_path), collection=body.collection)
+    # ingest_directory is blocking and drives its own asyncio loop internally
+    # (LlamaIndex metadata extractors). Run it in a worker thread so it doesn't
+    # collide with the server's uvloop event loop (nest_asyncio can't patch
+    # uvloop) or block it during long ingests.
+    await run_in_threadpool(ingest_directory, str(safe_path), collection=body.collection)
     return IngestResponse(status="ingested", collection=body.collection)
+
+
+@router.post(
+    "/ingest/upload",
+    response_model=IngestResponse,
+    summary="Upload documents into the knowledge base",
+    tags=["Knowledge Base"],
+)
+async def ingest_upload(
+    request: Request,
+    files: list[UploadFile] = File(..., description="Documents to ingest."),
+    collection: str | None = Form(None, description="Target collection name."),
+    x_api_key: str = Depends(require_api_key),
+) -> IngestResponse:
+    """
+    Upload one or more documents straight from the browser and ingest them.
+
+    - Each batch is written to a fresh ``data/uploads/<uuid>/`` directory so
+      uploads are ingested in isolation (no re-ingesting earlier batches).
+    - Filenames are sanitised to their basename, so path traversal via crafted
+      filenames (e.g. ``../../etc/passwd``) is impossible.
+    - Leave **collection** empty to ingest into the default collection the agent
+      searches; pass a name to target a separate collection.
+    """
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No files were uploaded.",
+        )
+
+    # Fresh per-request subdirectory inside the permitted ingest root.
+    upload_root = _ALLOWED_INGEST_ROOTS[0] / "uploads" / uuid4().hex
+    upload_root.mkdir(parents=True, exist_ok=True)
+
+    saved = 0
+    for upload in files:
+        # Reduce to a bare filename — strips any directory components a client
+        # might have smuggled in, keeping writes inside upload_root.
+        name = Path(upload.filename or "").name
+        if not name:
+            continue
+        dest = upload_root / name
+        contents = await upload.read()
+        dest.write_bytes(contents)
+        saved += 1
+
+    if saved == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No valid files were uploaded (empty or unnamed).",
+        )
+
+    # Defence-in-depth: confirm the batch dir still resolves inside data/.
+    safe_path = _validate_ingest_path(str(upload_root))
+    hint = _key_hint(x_api_key)
+    logger.info(
+        "audit_ingest_upload_request",
+        key_hint=hint,
+        path=str(safe_path),
+        collection=collection,
+        file_count=saved,
+    )
+    # Offload to a worker thread — see note on the /ingest route above.
+    await run_in_threadpool(ingest_directory, str(safe_path), collection=collection)
+    return IngestResponse(status="ingested", collection=collection, files=saved)

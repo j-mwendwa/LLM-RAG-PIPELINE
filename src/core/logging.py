@@ -1,4 +1,5 @@
 """Structured logging setup with request context."""
+
 from __future__ import annotations
 
 import logging
@@ -27,3 +28,9 @@ def setup_logging() -> None:
         context_class=dict,
         logger_factory=structlog.PrintLoggerFactory(),
     )
+
+    # Silence noisy third-party stdlib loggers that structlog doesn't route.
+    # langchain-google-genai warns once per tool-schema key it can't map to
+    # Gemini's function-declaration format (e.g. "$schema") — pure noise emitted
+    # on every turn for each MCP tool.
+    logging.getLogger("langchain_google_genai").setLevel(logging.ERROR)

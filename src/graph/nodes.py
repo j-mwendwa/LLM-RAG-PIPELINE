@@ -3,6 +3,7 @@ LangGraph node functions.
 Each node: receives state → does work → returns a partial state update.
 Never mutate state in place — always return a dict of changes.
 """
+
 from __future__ import annotations
 
 import json
@@ -48,6 +49,28 @@ _assembler = ContextAssembler(
 )
 
 
+def content_to_text(content: object) -> str:
+    """
+    Flatten a LangChain message ``content`` into plain text.
+
+    Gemini (via ``langchain-google-genai``) may return ``content`` as a list of
+    content-part dicts (e.g. ``[{"type": "text", "text": "..."}]``) rather than a
+    plain string. Naively ``str()``-ing that yields an ugly Python repr, so we
+    concatenate the text parts and drop non-text parts (thoughts, signatures).
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                out.append(part)
+            elif isinstance(part, dict) and part.get("type") == "text":
+                out.append(str(part.get("text", "")))
+        return "".join(out)
+    return str(content)
+
+
 async def agent_node(state: AgentState) -> dict:
     """Reason about the task; either call a tool or produce the final answer."""
     logger.info("agent_node", task=state["task"][:80], iteration=state.get("iteration", 0))
@@ -68,7 +91,7 @@ async def agent_node(state: AgentState) -> dict:
     update: dict = {"messages": [response], "iteration": state.get("iteration", 0) + 1}
 
     if not response.tool_calls:
-        update["final_answer"] = str(response.content)
+        update["final_answer"] = content_to_text(response.content)
     return update
 
 
@@ -101,7 +124,7 @@ async def tool_node(state: AgentState) -> dict:
     return {"messages": tool_messages, "sources": sources}
 
 
-def rejection_node(state: AgentState)-> dict:
+def rejection_node(state: AgentState) -> dict:
     """Executes only if the input guardrail fails."""
     security = state.get("input_security") or {}
     reason = security.get("reason", "Security violation.")

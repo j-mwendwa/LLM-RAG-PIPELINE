@@ -25,7 +25,9 @@ embeddings:
 ingestion:
   chunk_size: 512
   chunk_overlap: 64
-  extract_titles: true
+  extract_titles: false          # LLM-based; keep off so ingestion needs no LLM
+                                 # quota (dense embeddings alone retrieve well).
+                                 # Re-enable for richer metadata on paid quota.
   extract_questions: false       # set true for better recall, slower ingestion
 
 retrieval:

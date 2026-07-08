@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RAG Agent · Chat</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f7f8;
+    --sidebar: #f0f0f2;
+    --panel: #ffffff;
+    --border: #e3e3e6;
+    --text: #1f1f24;
+    --muted: #8a8a94;
+    --accent: #10a37f;
+    --accent-hover: #0e8e6f;
+    --user-bubble: #10a37f;
+    --user-text: #ffffff;
+    --assistant-bubble: #ffffff;
+    --danger: #d9534f;
+    --radius: 12px;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a1e;
+      --sidebar: #17171a;
+      --panel: #212125;
+      --border: #333338;
+      --text: #ececf1;
+      --muted: #8a8a94;
+      --assistant-bubble: #2a2a30;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 260px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  #sidebar .brand {
+    padding: 16px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: .2px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #new-chat {
+    margin: 0 12px 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 14px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background .12s;
+  }
+  #new-chat:hover { background: var(--bg); }
+  #conversations { flex: 1; overflow-y: auto; padding: 4px 8px; }
+  .conv {
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .conv:hover { background: var(--bg); }
+  .conv.active { background: var(--bg); font-weight: 600; }
+  .conv .del {
+    opacity: 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0 2px;
+  }
+  .conv:hover .del { opacity: 1; }
+  .conv .del:hover { color: var(--danger); }
+  #sidebar .uploader {
+    border-top: 1px solid var(--border);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #collection {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 12px;
+  }
+  #upload-btn {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 14px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background .12s;
+  }
+  #upload-btn:hover:not(:disabled) { background: var(--bg); }
+  #upload-btn:disabled { opacity: .55; cursor: not-allowed; }
+  #upload-status { font-size: 11px; color: var(--muted); min-height: 14px; }
+
+  /* ── Main ── */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 24px 0 8px; }
+  .msg-row { width: 100%; display: flex; padding: 8px 16px; }
+  .msg-row.user { justify-content: flex-end; }
+  .msg-row.assistant { justify-content: flex-start; }
+  .bubble {
+    max-width: min(720px, 82%);
+    padding: 12px 16px;
+    border-radius: 16px;
+    font-size: 15px;
+    line-height: 1.6;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  .user .bubble {
+    background: var(--user-bubble);
+    color: var(--user-text);
+    border-bottom-right-radius: 4px;
+    white-space: pre-wrap;
+  }
+  .assistant .bubble {
+    background: var(--assistant-bubble);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+  }
+  .bubble p:first-child { margin-top: 0; }
+  .bubble p:last-child { margin-bottom: 0; }
+  .bubble pre {
+    background: rgba(127,127,127,.14);
+    padding: 12px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 13px;
+  }
+  .bubble code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+  .bubble :not(pre) > code { background: rgba(127,127,127,.16); padding: 1px 5px; border-radius: 5px; }
+  .bubble table { border-collapse: collapse; }
+  .bubble th, .bubble td { border: 1px solid var(--border); padding: 4px 8px; }
+
+  /* Sources */
+  details.sources {
+    margin: 6px 16px 8px;
+    max-width: min(720px, 82%);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  details.sources summary { cursor: pointer; user-select: none; }
+  details.sources .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  details.sources .chip {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 10px;
+    color: var(--text);
+  }
+
+  /* Typing dots */
+  .typing { display: inline-flex; gap: 4px; align-items: center; height: 20px; }
+  .typing span {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted);
+    animation: blink 1.2s infinite ease-in-out both;
+  }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  /* Empty state */
+  #empty {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: var(--muted); text-align: center; padding: 24px;
+  }
+  #empty h1 { color: var(--text); font-size: 26px; margin: 0 0 8px; }
+
+  /* ── Composer ── */
+  #composer-wrap { padding: 12px 16px 20px; background: linear-gradient(transparent, var(--bg) 30%); }
+  #composer {
+    max-width: 760px; margin: 0 auto;
+    display: flex; align-items: flex-end; gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 8px 8px 14px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.05);
+  }
+  #input {
+    flex: 1; border: none; outline: none; resize: none;
+    background: transparent; color: var(--text);
+    font-family: var(--sans); font-size: 15px; line-height: 1.5;
+    max-height: 200px; padding: 6px 0;
+  }
+  #send {
+    border: none; border-radius: 9px;
+    background: var(--accent); color: #fff;
+    width: 36px; height: 36px; cursor: pointer;
+    font-size: 16px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .12s;
+  }
+  #send:hover:not(:disabled) { background: var(--accent-hover); }
+  #send:disabled { opacity: .45; cursor: not-allowed; }
+  .hint { text-align: center; font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--danger); color: #fff; padding: 10px 16px;
+    border-radius: 8px; font-size: 13px; opacity: 0;
+    transition: opacity .2s; pointer-events: none; z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">💬 RAG Agent</div>
+    <button id="new-chat">＋ New chat</button>
+    <div id="conversations"></div>
+    <div class="uploader">
+      <input id="collection" type="text" spellcheck="false" autocomplete="off"
+             placeholder="collection (optional)" />
+      <button id="upload-btn" type="button">📎 Upload docs</button>
+      <input id="file-input" type="file" multiple hidden />
+      <div id="upload-status"></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="messages">
+      <div id="empty">
+        <h1>RAG Agent</h1>
+        <div>Ask a question about the knowledge base.</div>
+      </div>
+    </div>
+    <div id="composer-wrap">
+      <form id="composer">
+        <textarea id="input" rows="1" placeholder="Message the agent…" autofocus></textarea>
+        <button id="send" type="submit" title="Send">➤</button>
+      </form>
+      <div class="hint">Enter to send · Shift+Enter for newline</div>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const STORE_KEY = "rag-agent-conversations";
+  const API_KEY = "dev-local-key";  // dev default; matches API_KEYS in .env
+
+  const els = {
+    messages: document.getElementById("messages"),
+    empty: document.getElementById("empty"),
+    conversations: document.getElementById("conversations"),
+    newChat: document.getElementById("new-chat"),
+    form: document.getElementById("composer"),
+    input: document.getElementById("input"),
+    send: document.getElementById("send"),
+    collection: document.getElementById("collection"),
+    uploadBtn: document.getElementById("upload-btn"),
+    fileInput: document.getElementById("file-input"),
+    uploadStatus: document.getElementById("upload-status"),
+    toast: document.getElementById("toast"),
+  };
+
+  marked.setOptions({ breaks: true, gfm: true });
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let conversations = load();        // [{thread_id, title, messages:[{role, content, sources}]}]
+  let currentId = null;              // thread_id of the active conversation (null = fresh)
+  let streaming = false;
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+    catch { return []; }
+  }
+  function persist() {
+    localStorage.setItem(STORE_KEY, JSON.stringify(conversations));
+  }
+  function current() {
+    return conversations.find(c => c.thread_id === currentId) || null;
+  }
+
+  // ── Document upload ──────────────────────────────────────────────────────────
+  els.uploadBtn.addEventListener("click", () => els.fileInput.click());
+  els.fileInput.addEventListener("change", () => uploadFiles(els.fileInput.files));
+
+  async function uploadFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f);
+    const collection = els.collection.value.trim();
+    if (collection) fd.append("collection", collection);
+
+    els.uploadBtn.disabled = true;
+    const noun = files.length === 1 ? "file" : "files";
+    els.uploadStatus.textContent = `Ingesting ${files.length} ${noun}…`;
+
+    try {
+      // No Content-Type header — the browser sets the multipart boundary.
+      const resp = await fetch("/api/v1/ingest/upload", {
+        method: "POST",
+        headers: { "X-API-Key": API_KEY },
+        body: fd,
+      });
+      if (!resp.ok) {
+        let detail = "Upload failed (" + resp.status + ")";
+        try { const j = await resp.json(); if (j.detail) detail = j.detail; } catch {}
+        throw new Error(detail);
+      }
+      const data = await resp.json();
+      const n = data.files ?? files.length;
+      const where = data.collection ? ` → “${data.collection}”` : "";
+      els.uploadStatus.textContent = `✓ Ingested ${n} ${n === 1 ? "file" : "files"}${where}`;
+      toast(`Ingested ${n} ${n === 1 ? "file" : "files"} into the knowledge base`);
+    } catch (err) {
+      els.uploadStatus.textContent = "⚠ " + err.message;
+      toast(err.message);
+    } finally {
+      els.uploadBtn.disabled = false;
+      els.fileInput.value = "";  // allow re-selecting the same file
+    }
+  }
+
+  // ── Sidebar rendering ────────────────────────────────────────────────────────
+  function renderSidebar() {
+    els.conversations.innerHTML = "";
+    for (const conv of conversations) {
+      const item = document.createElement("div");
+      item.className = "conv" + (conv.thread_id === currentId ? " active" : "");
+      const title = document.createElement("span");
+      title.textContent = conv.title || "New chat";
+      title.style.overflow = "hidden";
+      title.style.textOverflow = "ellipsis";
+      const del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "🗑";
+      del.title = "Delete conversation";
+      del.addEventListener("click", (e) => { e.stopPropagation(); deleteConversation(conv.thread_id); });
+      item.appendChild(title);
+      item.appendChild(del);
+      item.addEventListener("click", () => selectConversation(conv.thread_id));
+      els.conversations.appendChild(item);
+    }
+  }
+
+  function deleteConversation(id) {
+    conversations = conversations.filter(c => c.thread_id !== id);
+    persist();
+    if (currentId === id) newChat();
+    else renderSidebar();
+  }
+
+  // ── Messages rendering ───────────────────────────────────────────────────────
+  function clearMessages() {
+    els.messages.innerHTML = "";
+  }
+
+  function showEmpty() {
+    clearMessages();
+    const e = document.createElement("div");
+    e.id = "empty";
+    e.innerHTML = "<h1>RAG Agent</h1><div>Ask a question about the knowledge base.</div>";
+    els.messages.appendChild(e);
+  }
+
+  function renderMessage(role, content, sources) {
+    const row = document.createElement("div");
+    row.className = "msg-row " + role;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    if (role === "assistant") {
+      bubble.innerHTML = DOMPurify.sanitize(marked.parse(content || ""));
+    } else {
+      bubble.textContent = content;
+    }
+    row.appendChild(bubble);
+    els.messages.appendChild(row);
+    if (role === "assistant" && sources && sources.length) {
+      els.messages.appendChild(renderSources(sources));
+    }
+    return bubble;
+  }
+
+  function renderSources(sources) {
+    const d = document.createElement("details");
+    d.className = "sources";
+    const s = document.createElement("summary");
+    s.textContent = "🔎 Searched for (" + sources.length + ")";
+    d.appendChild(s);
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    for (const src of sources) {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = src;
+      chips.appendChild(chip);
+    }
+    d.appendChild(chips);
+    return d;
+  }
+
+  function renderConversation() {
+    clearMessages();
+    const conv = current();
+    if (!conv || conv.messages.length === 0) { showEmpty(); return; }
+    for (const m of conv.messages) renderMessage(m.role, m.content, m.sources);
+    scrollToBottom();
+  }
+
+  function scrollToBottom() {
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  // ── Conversation switching ───────────────────────────────────────────────────
+  function selectConversation(id) {
+    if (streaming) return;
+    currentId = id;
+    renderSidebar();
+    renderConversation();
+    els.input.focus();
+  }
+
+  function newChat() {
+    if (streaming) return;
+    currentId = null;
+    renderSidebar();
+    showEmpty();
+    els.input.focus();
+  }
+
+  els.newChat.addEventListener("click", newChat);
+
+  // ── Toast ────────────────────────────────────────────────────────────────────
+  let toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 4000);
+  }
+
+  // ── Composer ─────────────────────────────────────────────────────────────────
+  function autoGrow() {
+    els.input.style.height = "auto";
+    els.input.style.height = Math.min(els.input.scrollHeight, 200) + "px";
+  }
+  els.input.addEventListener("input", autoGrow);
+  els.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      els.form.requestSubmit();
+    }
+  });
+
+  els.form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = els.input.value.trim();
+    if (!text || streaming) return;
+    els.input.value = "";
+    autoGrow();
+    sendMessage(text);
+  });
+
+  // ── Send + stream ────────────────────────────────────────────────────────────
+  async function sendMessage(text) {
+    // Ensure a conversation object exists (thread_id may still be null until the
+    // server mints one, so we key the in-flight conversation locally).
+    let conv = current();
+    if (!conv) {
+      conv = { thread_id: null, title: text.slice(0, 48), messages: [] };
+      conversations.unshift(conv);
+      currentId = null;
+    }
+    if (!conv.title) conv.title = text.slice(0, 48);
+
+    conv.messages.push({ role: "user", content: text });
+    persist();
+
+    // Drop the empty-state placeholder, then ensure prior turns are on screen
+    // before appending the new user bubble.
+    if (document.getElementById("empty")) clearMessages();
+    if (els.messages.children.length === 0) {
+      for (const m of conv.messages.slice(0, -1)) renderMessage(m.role, m.content, m.sources);
+    }
+    renderMessage("user", text);
+    renderSidebar();
+
+    // Assistant placeholder with typing dots.
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+    row.appendChild(bubble);
+    els.messages.appendChild(row);
+    scrollToBottom();
+
+    streaming = true;
+    setSending(true);
+
+    let answer = "";
+    let gotToken = false;
+    let done = null;
+
+    try {
+      const resp = await fetch("/api/v1/chat/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": API_KEY,
+        },
+        body: JSON.stringify({ message: text, thread_id: conv.thread_id }),
+      });
+
+      if (!resp.ok) {
+        let detail = "Request failed (" + resp.status + ")";
+        try { const j = await resp.json(); if (j.detail) detail = j.detail; } catch {}
+        throw new Error(detail);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done: streamDone } = await reader.read();
+        if (streamDone) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        // SSE frames are separated by a blank line.
+        let idx;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const line = frame.split("\n").find(l => l.startsWith("data:"));
+          if (!line) continue;
+          let event;
+          try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }
+
+          if (event.type === "token") {
+            if (!gotToken) { bubble.innerHTML = ""; gotToken = true; }
+            answer += event.data;
+            bubble.innerHTML = DOMPurify.sanitize(marked.parse(answer));
+            scrollToBottom();
+          } else if (event.type === "done") {
+            done = event.data;
+          }
+        }
+      }
+
+      // Reconcile with the terminal event.
+      const finalAnswer = (gotToken ? answer : (done && done.answer) || "") || "(no answer)";
+      bubble.innerHTML = DOMPurify.sanitize(marked.parse(finalAnswer));
+      const sources = (done && done.sources) || [];
+      if (sources.length) row.after(renderSources(sources));
+
+      // Adopt the server-issued thread_id so follow-ups continue the thread.
+      if (done && done.thread_id) {
+        conv.thread_id = done.thread_id;
+        currentId = done.thread_id;
+      }
+      conv.messages.push({ role: "assistant", content: finalAnswer, sources });
+      persist();
+      renderSidebar();
+    } catch (err) {
+      bubble.innerHTML = '<em style="color:var(--danger)">⚠ ' + escapeHtml(err.message) + "</em>";
+      toast(err.message);
+      // Roll back the empty assistant turn so the stored history stays clean.
+    } finally {
+      streaming = false;
+      setSending(false);
+      els.input.focus();
+      scrollToBottom();
+    }
+  }
+
+  function setSending(on) {
+    els.send.disabled = on;
+    els.input.disabled = on;
+  }
+
+  function escapeHtml(s) {
+    const d = document.createElement("div");
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ── Init ─────────────────────────────────────────────────────────────────────
+  renderSidebar();
+  showEmpty();
+  autoGrow();
+})();
+</script>
+</body>
+</html>

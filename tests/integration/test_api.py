@@ -10,6 +10,7 @@ without any external services.  Tests cover:
   - /api/v1/ingest (auth, path traversal rejection, valid path)
   - /api/v1/threads/{id} DELETE
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -35,14 +36,15 @@ def client():
     }
 
     with (
-        patch("src.api.routes.get_app") as mock_get_app,
+        patch("src.api.routes.get_app_async", new=AsyncMock(return_value=MagicMock())),
+        patch("src.graph.graph.get_app_async", new=AsyncMock(return_value=MagicMock())),
         patch("src.api.routes.run_turn", new=AsyncMock(return_value=mock_result)),
         patch("src.api.main.load_mcp_tools", new=AsyncMock(return_value=[])),
         patch("src.core.llamaindex_setup.setup_llamaindex"),
         patch("src.core.tracing.setup_langsmith"),
     ):
-        mock_get_app.return_value = MagicMock()
         from src.api.main import create_app
+
         app = create_app()
         with TestClient(app, raise_server_exceptions=False) as c:
             yield c
@@ -196,8 +198,7 @@ class TestIngestEndpoint:
     def test_valid_path_within_data(self, client: TestClient) -> None:
         with (
             patch("src.api.routes.ingest_directory") as mock_ingest,
-            patch("src.api.routes._validate_ingest_path",
-                  return_value=Path("data/raw").resolve()),
+            patch("src.api.routes._validate_ingest_path", return_value=Path("data/raw").resolve()),
         ):
             mock_ingest.return_value = MagicMock()
             resp = client.post(
@@ -219,9 +220,9 @@ class TestThreadEndpoints:
         assert resp.status_code == 401
 
     def test_delete_thread_clears_memory(self, client: TestClient) -> None:
-        with patch("src.api.routes.EntityMemory") as MockMemory:
+        with patch("src.api.routes.EntityMemory") as mock_memory:
             instance = MagicMock()
-            MockMemory.return_value = instance
+            mock_memory.return_value = instance
             resp = client.delete(
                 "/api/v1/threads/test-thread-abc",
                 headers=HEADERS,
